@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+@layer utilities {
+  @keyframes fade-in-up {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .animate-fade-in-up {
+    animation: fade-in-up 0.4s ease-out forwards;
+  }
+
+  /* Glassmorphism Variants */
+  .glass-mine {
+    @apply bg-white/40 backdrop-blur-xl border-t border-white/60 shadow-lg;
+  }
+
+  .glass-ta {
+    @apply bg-black/40 backdrop-blur-xl border-t border-white/10 shadow-lg;
+  }
+
+  .glass-card-mine {
+    @apply bg-white/80 backdrop-blur-md border border-white/20;
+  }
+
+  .glass-card-ta {
+    @apply bg-white/10 backdrop-blur-md border border-white/5;
+  }
+
+  .shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .shimmer::after {
+    content: '';
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: linear-gradient(
+      45deg,
+      transparent,
+      rgba(255, 255, 255, 0.1),
+      transparent
+    );
+    transform: rotate(45deg);
+    animation: shimmer 3s infinite;
+  }
+
+  @keyframes shimmer {
+    0% { transform: translateX(-100%) rotate(45deg); }
+    100% { transform: translateX(100%) rotate(45deg); }
+  }
+
+  /* Hide scrollbar but allow scrolling */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  @keyframes spin-fast {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(1080deg); }
+  }
+  .animate-spin-fast {
+    animation: spin-fast 1.2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+
+  @keyframes float {
+    0% { transform: translateY(0) scale(1) rotate(0deg); opacity: 0; }
+    20% { opacity: 0.6; }
+    100% { transform: translateY(-100vh) scale(1.5) rotate(45deg); opacity: 0; }
+  }
+  .animate-float {
+    animation: float 6s linear infinite;
+  }
+
+  @keyframes scale-up-bounce {
+    0% { transform: scale(0.5) translateY(0); opacity: 0; }
+    50% { transform: scale(1.2) translateY(-20px); opacity: 1; }
+    100% { transform: scale(1) translateY(-40px); opacity: 0; }
+  }
+  .animate-scale-up-bounce {
+    animation: scale-up-bounce 1.5s ease-out forwards;
+  }
+
+  @keyframes shake-fade {
+    0%, 100% { transform: translateX(0) translateY(0); opacity: 0; }
+    10%, 30%, 50%, 70%, 90% { transform: translateX(-5px) translateY(5px); opacity: 1; }
+    20%, 40%, 60%, 80% { transform: translateX(5px) translateY(10px); }
+    100% { transform: translateY(20px); opacity: 0; }
+  }
+  .animate-shake-fade {
+    animation: shake-fade 1.5s ease-in-out forwards;
+  }
+
+  @keyframes card-fly-ta {
+    0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
+    40% { transform: translate(-60px, -100px) rotate(90deg) scale(1.1); }
+    100% { transform: translate(0, -250px) rotate(180deg) scale(0.8); opacity: 0; }
+  }
+  .animate-card-fly-ta {
+    animation: card-fly-ta 1.2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+
+  @keyframes card-fly-me {
+    0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
+    40% { transform: translate(60px, 100px) rotate(-90deg) scale(1.1); }
+    100% { transform: translate(0, 250px) rotate(-180deg) scale(0.8); opacity: 0; }
+  }
+  .animate-card-fly-me {
+    animation: card-fly-me 1.2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+
+  @keyframes stamp-pop {
+    0% { transform: scale(3) rotate(-45deg); opacity: 0; }
+    80% { transform: scale(0.9) rotate(-15deg); opacity: 1; }
+    100% { transform: scale(1) rotate(-20deg); opacity: 0.6; }
+  }
+  .animate-stamp-pop {
+    animation: stamp-pop 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+  }
+
+  .paper-edge {
+    background-image: radial-gradient(circle at 10px -5px, transparent 12px, white 13px);
+    background-size: 20px 20px;
+  }
+}
