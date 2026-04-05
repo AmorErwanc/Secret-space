@@ -1,9 +1,10 @@
 # 羁绊空间 · Ta 的隐秘角落 PRD
 
-> 版本：v1.0 · 基线原型
+> 版本：v1.1 · 交互深化（reply-03 确认稿）
 > 文档所有者：产品
 > 关联代码：`羁绊空间---ai-陪伴原型/src/App.tsx`、`src/types.ts`
 > 目标用户：12–18 岁泛二次元 / 年轻女性向 AI 陪伴产品"造梦次元"用户
+> 与 v1.0 的主要差异：见文末「8. 变更日志 v1.1」，核心是**解除"统一出口"强约束**、**新增羁绊档案 4 Tab 分类**、**共度片刻乙游对话体重做**、**新增「上新」运营角标配置**、**新增档案沉淀全路径规则**
 
 ---
 
@@ -120,13 +121,21 @@ NewDropBar 冒出 teaser + 红点徽章
 
 1. **Ta 的此刻卡片**（三态）
    - `unpaid`：大卡 + 购买 CTA → `showPurchaseSheet`
-   - `active`：缩略卡 + 「查看当前此刻」 → `currentView='moment'`
+   - `active`：**动态状态卡**（v1.1 新规则）
+     - 数据源 = 最新一张 `ta_moment_snapshot` Drop 的 `snapshot_summary`（`mood` / `location` / `activity`）
+     - 版式（Q3.1 选 B）：
+       - 大字一行：「陆沉 · {location}」
+       - 副标一行：「{activity}」
+       - 尾部小字：「心情：{mood} · 查看当前此刻 →」
+     - 刷新动画：每次新快照掉落，旧文字淡出 + 新文字下滑上移（0.6s ease-out），卡片整体柔光脉冲一次
+     - 未掉落过快照时用占位文案（私人画室 / 安静 / 正在构思新的作品）
    - `ended`：灰调卡 + 「重新链接」 → 再次购买
-2. **共度片刻卡片** → `showDateSheet`
+2. **共度片刻卡片** → `showDateSheet`（见 3.6，双向邀请 Tab）
 3. **小游戏卡片** → `showGameSheet`
 4. **Ta 的世界**（两张并排）：
    - 「Ta 的浏览器记录」 → `ta_world_browser`
    - 「Ta 的购物清单」 → `ta_world_shopping`
+   - **左上角「上新」角标**（v1.1 新规则）：由 `UP_NEW_BADGES` 运营配置下发，只有命中且未过期的主题才显示；只对**最近上架**的那张生效，摘除时机由运营侧决定（默认示例：7 天后自动过期；有更新主题顶替时前端自动移除）
 
 **底部**：全局 NewDropBar（仅 home 渲染）+ 线索抽屉入口按钮。
 
@@ -161,15 +170,22 @@ NewDropBar 冒出 teaser + 红点徽章
 |---|---|
 | `title` / `subtitle` | 上半部大标题 |
 | `texts[]` | 中部轮播文案（2.5s / 条） |
-| `exit_toast` | 点 × 后的 toast 文案 |
-| `bottom_hint` | 底部小字 |
+| `exit_toast` | 点 × 最小化后的 toast 文案（运营可配） |
+| `exit_hint` | × 按钮旁边的小字提示（v1.1 新增，防用户误以为点 × 就是取消） |
+| `bottom_hint` | 底部小字（鼓励留在页面） |
+| `stay_reward_hint` | 守到底的奖励暗示文案（v1.1 新增，告诉用户留下来有即时跳转奖励） |
 | `theme` | 背景色主题：`ta_moment`/`date`/`game_scene`/`game_settlement` |
 | `estimated_ms` | 预计耗时（prototype 用 setTimeout） |
+| `exit_behavior` | v1.1 新增：`to_drop`（默认，最小化到新事件） / `to_home_silent`（仅 `game_settlement`，退出直接回首页不通知） |
 
-**交互**：
-- 右上 ×：最小化（**不 kill job**），主 Job 继续跑，toast = `cfg.exit_toast`
-- 底部进度条按 `job.progress` 宽度推进
-- Job 就绪后自动关闭并生成 Drop
+**交互（v1.1 重写）**：
+- 右上 `×`：最小化（**不 kill job**），toast = `cfg.exit_toast`；按钮旁常驻 `cfg.exit_hint` 小字
+- 底部进度条按 `job.progress` 宽度推进，配合 `cfg.bottom_hint` 和 `cfg.stay_reward_hint` 鼓励用户留下
+- **Job ready 时的分支**（关键）：
+  - 如果用户**还在等待页**（`activeJobId === job.job_id`）→ Drop 直接置 `consumed` + 自动 `setCurrentView(target)`，**不经过新事件**
+  - 如果用户**已最小化** + `exit_behavior='to_drop'` → Drop 置 `ready`，NewDropBar 冒气泡
+  - 如果用户**已最小化** + `exit_behavior='to_home_silent'` → Drop 置 `consumed`，不通知（game_settlement 专用，避免"结算票根"等待过度）
+- 无论哪条路径，**结果都沉淀进羁绊档案**（同步写一条 `ArchiveEntry`）
 
 **4 套配置**（完整文案见 `types.ts`）：
 
@@ -195,13 +211,73 @@ NewDropBar 冒出 teaser + 红点徽章
 
 ---
 
-### 3.6 共度片刻（DateResultView）
+### 3.6 共度片刻（DateSheet + DateResultView）· v1.1 乙游体重做
 
-**入口**：首页卡 → DateSheet（选地点/天气/氛围/场景）→ 确认 → `startJob('date', opts)` → GenerationLoadingView → Drop(date_ready) → NewDropBar → DateResultView
+#### 3.6.1 DateSheet · 双向邀请结构
 
-**页面**：AVG 式分段阅读，4 段以上可递进点击推进。
+顶部 Tab 二选一：
 
-**退出**：用户读完若没「带去聊天」→ 进抽屉。
+| Tab | 语义 | 内容 | CTA |
+|---|---|---|---|
+| **由 Ta 主导** | 角色发起邀约 | 宣传标语（例："今天他想带你去一个地方"）· 不展示参数选项 | 「交给他」 → `startJob('date', { mode: 'ta_led' })` |
+| **我来决定** | 用户发起邀约 | 四组参数：地点 / 天气 / 氛围 / 场景，**每组两行**：上一行预设 chip，下一行「自定义」输入框（两者互斥） | 「约他」 → `startJob('date', { mode: 'user_led', place, weather, atmosphere, scene })` |
+
+**规则细节**：
+- **不做「邀约卡」前置确认**（Q4.1 明确否决），点 CTA 直接进入 GenerationLoadingView
+- **参数与自定义互斥**：预设 chip 在上一行，"自定义"输入框独占下一行；选预设则忽略自定义输入，填了自定义则预设全部反选
+- **由 Ta 主导** 模式下，模型生成会自动读取"Ta 的此刻"最新 snapshot + 历史约会记忆作为上下文，无需前端做激活态判断（用户已确认）
+
+#### 3.6.2 DateResultView · 乙游对话体（v1.1 完全重写）
+
+**参考稿**：`/Users/edy/Downloads/秘密空间/20260405-221909.jpg`（乙游寂夜温存风）
+
+**布局**：
+
+| 位置 | 元素 |
+|---|---|
+| 全屏 | 背景立绘（本期用现有代码中的图片占位，后期生产化由模型喂入角色形象参考图生成） |
+| 左上 `<` | 返回按钮（退出） |
+| 右上 场景标题 | 「{场景名} · {氛围}」 |
+| 右上 时钟 icon | **历史记录面板**（v1.1 位置调整，从底部左 `≡` 挪到右上角时钟 icon） |
+| 屏幕下半部 | 大字正文（旁白 / 角色台词，见下方视觉区分规则） |
+| 底部左下 月牙 | BGM 指示器占位 |
+| 底部右下 `+` | 收藏按钮 |
+
+**删除项**（v1.1 明确）：
+- ❌ 底部中间 `⏸` **暂停/播放** 概念（用户明确拒绝）
+- ❌ 底部右下 **进度条** `段落 3/8`
+- ❌ 自动推进 on/off 开关
+
+**推进方式**：**必须用户点击屏幕任意位置**才进入下一段，绝不自动推进。
+
+**首次进入引导**（v1.1 新增强约束）：
+- 初始态只显示背景立绘 + 顶部标题 + 返回 + 右上时钟 + 底部收藏
+- 必须有一个**一次性引导层**提示用户"轻点屏幕继续"（淡出动画 + 手指下落图标），用户首次点击后消失，整场约会不再出现
+
+**旁白 vs 角色气泡视觉区分**：
+
+| | 旁白 | 角色气泡 |
+|---|---|---|
+| 位置 | 屏幕中下（偏上） | 屏幕底部 |
+| 头像 | 无 | 角色头像 |
+| 边框 | 无（纯文字） | 玻璃拟态气泡 |
+| 字体 | **淡金色细衬线体 + 0.4 透明阴影**（v1.1 规定） | sans-serif 正体白字 |
+| 装饰 | 小羽毛 / 月亮 | 无 |
+| 前缀 | 无 | 「陆沉：」 |
+
+**10 轮自由交互规则**（v1.1 确认）：
+
+- **1 轮 = 一问一答**（共 10 次用户发言）
+- 模型每轮**只返回一次**完整回复，前端可以把角色回复切成多段气泡依次显示（视觉节奏），但不触发多次 LLM 请求
+- **旁白来源**：整场约会的预设阶段（开场氛围 + 场景内原生剧情）由后端**一次性请求模型**返回 `{scenes: [{type: 'narration'|'dialogue', text}]}` 结构；自由交互阶段只返回角色对话
+- **10 轮结束**：**软引导**，底部出现一条持续提示「他似乎有点想在主聊天继续」，两个按钮：
+  - 「带去聊天」→ `sendClueDirect` + 免费回主聊（v1.1 确认：**回主聊天完全免费**，不收额外代币）
+  - 「结束约会」→ 回首页；用户若未点「带去聊天」则 `addClue` 进入抽屉
+
+**历史记录面板（右上时钟 icon）**：
+- 按时间顺序列出本场约会的所有旁白 + 角色台词 + 用户发言
+- 小图标区分三者（羽毛 / 陆沉头像 / 用户头像）
+- 上下滚动，不可编辑，关闭后回到当前对话位置
 
 ---
 
@@ -211,8 +287,14 @@ NewDropBar 冒出 teaser + 红点徽章
 1. 首页卡 → GameSheet 确认 → `startJob('game_scene')` → GenerationLoadingView → Drop(game_scene_ready) → GameView
 2. 对局完成，点「查看结算」 → `startJob('game_settlement')` → GenerationLoadingView → Drop(game_settlement_ready) → GameSettlementView（羁绊票根）
 
-**GameView 主干**：头像 + 问题卡 + 输入框 + 查看结算按钮。
+**GameView 主干**：头像 + 问题卡 + 输入框 + 查看结算按钮，保留老原型多轮骰子/卡片飞入/爱心粒子等动画（见 `src/index.css` 现有关键帧）。
 **GameSettlementView**：保留老原型的票根视觉 + 印章动画。
+
+**退出 game_settlement 等待页的特例（v1.1 明确）**：
+- `LOADING_CONFIGS.game_settlement.exit_behavior = 'to_home_silent'`
+- 用户在结算等待页点 × → **不通过新事件通知**，直接静默回到首页
+- 票根生成完毕后仍然沉淀进羁绊档案，用户可以从档案回看
+- 该行为与其它三类 loading 完全不同，原因：结算票根是"收藏型产物"，用户只有等到底才想要"被交到手里"的仪式感；不等就是不想要了，不应二次打扰
 
 ---
 
@@ -255,9 +337,49 @@ NewDropBar 冒出 teaser + 红点徽章
 
 ---
 
-### 3.11 羁绊档案（ArchiveView）
+### 3.11 羁绊档案（ArchiveView）· v1.1 重做
 
-保留老原型视觉与交互，**清理掉任何 `domain/mine` 字样**。入口仅从首页右上 BookOpen。
+**入口**：仅从首页右上 `BookOpen`。
+
+**视觉边界**（v1.1 确认）：保留老原型的**背景配色 / 玻璃拟态 / 字体 / 标题栏样式**，但**在里面新增 Tab 栏 + 筛选 chips + 按 Tab 分类的列表**。
+
+**结构**：
+
+```
+羁绊档案
+├─ 顶部：返回 + 标题「羁绊档案」+ 右上角筛选漏斗 icon
+├─ Tab 栏（固定 4 个，水平滚动）
+│  ├─ 共度片刻
+│  ├─ Ta 的此刻
+│  ├─ Ta 的世界
+│  └─ 小游戏
+├─ 筛选面板（点右上漏斗弹起迷你面板，不常驻占空间）
+│  ├─ 时间：全部 / 近 7 天 / 近 30 天
+│  ├─ 排序：最新 / 最近查看
+│  └─ 仅看收藏 ⭐
+└─ 内容列表（按 Tab 切换，数据源 = `archiveEntries` 过滤 `tab` 字段）
+```
+
+**每个 Tab 的卡片规范**：
+
+| Tab | 卡片结构 | 点击行为 |
+|---|---|---|
+| 共度片刻 | 场景图缩略 · 场景标题 · 时间 · 氛围 tag · 3 个金句预览 | 进入 `DateResultView` 只读模式 |
+| Ta 的此刻 | 快照图 · 时间 · `心情/地点` 副标 · 一行状态摘要 | 进入 `MomentView` 对应时间线锚点 |
+| Ta 的世界 | 主题图标 · 主题名 · 生成时间 · 内容条数 | 进入对应主题详情（结构化模板渲染） |
+| 小游戏 | 票根缩略 · 对局时间 · 最终印象金句 · 星级 | 进入 `GameSettlementView` 只读模式 |
+
+**数据源规则（v1.1 新）**：
+- 每次 Job 产生 Drop / 系统自动掉落时，**同步写入**一条 `ArchiveEntry`（见 `types.ts`）
+- 筛选使用 `archiveEntries.filter(e => e.tab === currentTab)`
+- 本期只做内存持久化，页面刷新会丢，生产化接后端
+
+**详情页 & 一次性消费说明（v1.1 关键约束）**：
+- 详情页右上统一加「带去聊天」+ 收藏按钮
+- **每条线索只能带去聊天一次**（`ArchiveEntry.clue_sent=true` 之后）：
+  - 按钮置灰 + 不可点击
+  - 按钮下方一行灰色小字说明：**「这条线索已经带去过聊天了 · 每段羁绊只能在主聊天里展开一次」**（v1.1 新文案强约束，避免用户反复尝试）
+- 首次进入档案的用户，在第一张卡片的「带去聊天」按钮旁做一个**一次性引导 tooltip**：「每条只能带去一次，挑最想和他聊的那张」
 
 ---
 
@@ -271,17 +393,55 @@ NewDropBar 冒出 teaser + 红点徽章
 { job_id, job_type, status, progress, created_at, ready_at?, drop_id?, input_payload? }
 ```
 
-### 4.2 Drop
+### 4.2 Drop（v1.1 新增字段）
 
 ```ts
 {
   drop_id, source_module, record_id, created_at, status, progress,
   teaser_copy, cover_thumb, target_view, target_params?,
-  expires_at, cost_tokens?, entitlement_type?
+  expires_at, cost_tokens?, entitlement_type?,
+  favorited?,                 // v1.1 收藏状态（羁绊档案筛选用）
+  archived_at?,               // v1.1 进入档案的时间戳
+  snapshot_summary?,          // v1.1 ta_moment_snapshot 专用：{ mood, location, activity } 给 HomeView 激活卡刷新
 }
 ```
 
 `entitlement_type` 占位字段：`one_shot` / `session` / `24h_pass`。**本期不做真实计费，仅结构就位**。
+
+### 4.2a ArchiveEntry（v1.1 新）
+
+```ts
+{
+  entry_id, source_module, record_id,
+  tab: 'date' | 'ta_moment' | 'ta_world' | 'game',
+  title, subtitle?, cover_thumb, created_at,
+  favorited, clue_sent,
+  source_drop_id?,
+}
+```
+
+- 与 Drop 1:1，独立出来是为了让 Tab / 收藏 / 过滤逻辑更清晰
+- `clue_sent` 是"每条线索只能带去聊天一次"的落地字段
+- `ARCHIVE_TAB_OF_SOURCE: Record<DropSource, tab>` 提供 source→tab 映射
+
+### 4.2b LoadingConfig（v1.1 新增字段）
+
+```ts
+{
+  title, subtitle, texts, exit_toast, bottom_hint, theme, estimated_ms,
+  exit_hint,         // v1.1 × 按钮旁小字
+  stay_reward_hint,  // v1.1 守到底的奖励暗示
+  exit_behavior,     // v1.1 'to_drop' | 'to_home_silent'
+}
+```
+
+### 4.2c UpNewBadgeConfig（v1.1 新）
+
+```ts
+{ theme_id, until, label }
+```
+- 运营可配，前端读 `UP_NEW_BADGES` 数组，`until > now` 才显示
+- 只对 Ta 的世界的"最近上架"主题生效；被新主题顶替后旧的 until 自然过期
 
 ### 4.3 Clue
 
@@ -310,16 +470,32 @@ NewDropBar 冒出 teaser + 红点徽章
 
 ## 5. 关键体验规则（强约束，不可偏移）
 
-1. **所有异步产物必须从"新事件"统一出口进入**，不允许从其它入口（如 timeline 点击）直接唤起结果页
-2. **等待页必须可退出**，不能是模态阻塞；退出后 Job 继续跑，toast 告知"好了会叫你"
+### 5.1 异步产物的分发规则（v1.1 重写）
+
+> v1.0 曾强约束"所有异步产物必须从新事件统一出口进入"。v1.1 解除该约束——
+> **用户主动守着 loading 页等** 是最强烈的"我现在就要看"意图，再塞一层 Drop Panel 是割裂的。
+> 但是 **所有资产无论走哪条路径，都必须沉淀进羁绊档案**，这是 v1.1 的新强约束。
+
+| 场景 | Drop 状态 | 是否进新事件 | 是否直接跳结果页 | 是否进档案 |
+|---|---|---|---|---|
+| 用户守 loading 到底（不点 ×） | 直接 `consumed` | ❌ 不冒红点 | ✅ 自动跳转 | ✅ |
+| 用户点 × 最小化（`exit_behavior='to_drop'`） | `ready` | ✅ 冒气泡 | ❌ 等用户点 NewDropBar | ✅ |
+| 用户点 × 最小化（`exit_behavior='to_home_silent'`，仅 `game_settlement`） | 直接 `consumed` | ❌ 静默回首页 | ❌ | ✅ |
+| 系统自动掉落（`ta_moment_snapshot` / `ta_world_*`） | `ready` | ✅ 冒气泡 | ❌ 等用户点 | ✅ |
+
+### 5.2 其它强约束
+
+2. **等待页必须可退出**，不能是模态阻塞；退出后 Job 继续跑，toast 告知含义；× 按钮旁必须有 `exit_hint` 小字防误操作
 3. **Teaser 文案不得硬编码**在业务代码里，必须走 `DROP_TEASER_POOLS` 随机池
-4. **exit_toast 和 bottom_hint 必须是 LOADING_CONFIGS 字段**，不允许在组件内写死
-5. **线索一次性**，带去聊天即销毁，不允许"回收历史线索"的复用逻辑
+4. **LoadingConfig 所有文案字段必须走配置**：`exit_toast` / `exit_hint` / `bottom_hint` / `stay_reward_hint` 一律不允许在组件内写死，生产化对接后台 CMS
+5. **线索一次性**，带去聊天即销毁；羁绊档案里的卡片也遵循同样的一次性规则（`ArchiveEntry.clue_sent` 标记后按钮置灰且必须有明确说明文案告诉用户"每条线索只能带去聊天一次"）
 6. **首页只有一个角色头像**，不允许再出现"我的空间"域概念
 7. **Ta 的世界 teaser 必须是通用模板**，不允许从 HTML 内容里抽取具体字段
 8. **首次进入必须走 opening 页**，不允许 skip
 9. **代币/通行证字段仅占位**，本期 UI 不展示具体价格数字
-10. **每个 Job 对应唯一一个 Drop**，Drop consumed 后不可"取消消费"
+10. **每个 Job 对应唯一一个 Drop + 唯一一条 ArchiveEntry**，Drop consumed 后不可"取消消费"
+11. **「上新」角标由运营配置下发**（`UP_NEW_BADGES`），只有 `until > now` 的主题才显示；过期自动消失；业务代码不得硬编码角标
+12. **羁绊档案四大 Tab 固定**：`共度片刻` / `Ta 的此刻` / `Ta 的世界` / `小游戏`，不允许出现「未说出口」「留言板」等已删除分类
 
 ---
 
@@ -361,3 +537,13 @@ NewDropBar 冒出 teaser + 红点徽章
 ## 8. 变更日志
 
 - **v1.0** · 基线原型：本期交付 Ta 的隐秘角落全量页面 + 异步事件中心骨架
+- **v1.1** · 交互深化（reply-03 确认稿）：
+  1. **解除"统一出口"强约束**：用户守 loading 到底 → 直接跳目标页，不经新事件；所有资产无差别沉淀档案
+  2. **新增「上新」运营角标**（`UP_NEW_BADGES`），仅最近上架主题显示，摘除时机运营可配
+  3. **Ta 的此刻激活卡动态文字**：数据源 = 最新 snapshot 的 `snapshot_summary`（B 版式：大字 + 副标 + 柔光脉冲切换）
+  4. **共度片刻 DateSheet 双向邀请** Tab 结构（由 Ta 主导 / 我来决定），预设/自定义两行互斥
+  5. **DateResultView 乙游对话体重做**：点击推进、必须用户点击无自动、右上时钟 icon 历史记录、初次进入引导、旁白细衬线金色、10 轮软引导回主聊免费
+  6. **game_settlement 退出特例**：`exit_behavior: to_home_silent`，不通知直接回首页
+  7. **羁绊档案 4 Tab 分类** + 右上漏斗筛选 + 收藏字段 + **每条线索一次性带去聊天**（按钮置灰 + 说明文案）
+  8. **types.ts 新增**：`ArchiveEntry` / `UpNewBadgeConfig` / `ARCHIVE_TAB_OF_SOURCE` / `Drop.snapshot_summary/favorited/archived_at` / `LoadingConfig.exit_hint/stay_reward_hint/exit_behavior`
+  9. **LOADING_CONFIGS 四套文案全量升级**，所有 exit/bottom/stay 文案走配置，不再硬编码

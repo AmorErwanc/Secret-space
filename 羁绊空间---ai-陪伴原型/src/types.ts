@@ -74,7 +74,41 @@ export interface Drop {
   expires_at: number;
   cost_tokens?: number;
   entitlement_type?: 'one_shot' | 'session' | '24h_pass';
+  favorited?: boolean;        // 收藏状态（羁绊档案筛选用）
+  archived_at?: number;       // 进入羁绊档案的时间戳
+  snapshot_summary?: {        // ta_moment_snapshot 专用：给 HomeView 激活卡刷新文字
+    mood: string;             // 当前心情
+    location: string;         // 当前地点
+    activity: string;         // 当前活动
+  };
 }
+
+// ========== ArchiveEntry（羁绊档案统一归档条目） ==========
+// 本期和 Drop 1:1，独立出来是为了让 Tab / 收藏 / 过滤逻辑更清晰
+export interface ArchiveEntry {
+  entry_id: string;
+  source_module: DropSource;
+  record_id: string;
+  tab: 'date' | 'ta_moment' | 'ta_world' | 'game';  // 四个羁绊档案 Tab
+  title: string;
+  subtitle?: string;
+  cover_thumb: string;
+  created_at: number;
+  favorited: boolean;
+  clue_sent: boolean;         // 该条是否已经"带去聊天"过（一次性消费限制）
+  source_drop_id?: string;
+}
+
+// ========== 羁绊档案 Tab 映射 ==========
+export const ARCHIVE_TAB_OF_SOURCE: Record<DropSource, ArchiveEntry['tab']> = {
+  ta_moment_first: 'ta_moment',
+  ta_moment_snapshot: 'ta_moment',
+  date_ready: 'date',
+  game_scene_ready: 'game',
+  game_settlement_ready: 'game',
+  ta_world_browser: 'ta_world',
+  ta_world_shopping: 'ta_world',
+};
 
 // ========== 线索 Clue（兜底抽屉） ==========
 export interface Clue {
@@ -99,15 +133,38 @@ export interface ChatTrigger {
 }
 
 // ========== GenerationLoadingView 的可配置项 ==========
+// 运营/产品可以通过后台修改所有文案，无需发版
 export interface LoadingConfig {
   title: string;
   subtitle: string;
-  texts: string[];            // 轮播文案（2.5s 一条）
-  exit_toast: string;         // 点击 × 后的 toast 文案（可配置）
-  bottom_hint: string;        // 底部小字（可配置）
+  texts: string[];             // 轮播文案（2.5s 一条）
+  exit_toast: string;          // 点击 × 最小化后的 toast
+  exit_hint: string;           // × 按钮旁边的小字提示（防误操作）
+  bottom_hint: string;         // 底部小字
+  stay_reward_hint: string;    // 守到底的暗示文案（鼓励用户留下等）
   theme: 'ta_moment' | 'date' | 'game_scene' | 'game_settlement';
-  estimated_ms: number;       // 预计生成耗时（prototype 用 setTimeout 模拟）
+  estimated_ms: number;        // 预计生成耗时
+  exit_behavior: 'to_drop' | 'to_home_silent'; // × 点击后行为：进新事件 / 静默回首页（仅 game_settlement 用后者）
 }
+
+// ========== "上新" 主题配置（运营可控） ==========
+// key = Ta 的世界的主题 id；value = { untilTimestamp, reason }
+// 产品/运营通过后台推这个配置，前端只负责读 → 显示/隐藏"上新"角标
+export interface UpNewBadgeConfig {
+  theme_id: string;            // 对应 DropSource 里的 ta_world_* 或未来新增主题
+  until: number;               // 角标失效时间戳（ms）
+  label: string;               // 徽章文字，默认"上新"
+}
+
+// 本期硬编码，生产化走后台配置接口
+// 规则：只有"最近上架"的那一张带徽章；被新主题顶替时，旧的 until 前端自动过期移除
+export const UP_NEW_BADGES: UpNewBadgeConfig[] = [
+  {
+    theme_id: 'ta_world_browser',
+    until: Date.now() + 7 * 24 * 3600 * 1000, // 7 天
+    label: '上新',
+  },
+];
 
 // ========== Teaser 文案池（随机抽取） ==========
 // Ta 的世界两个主题因为内容结构化（要渲染 HTML），不能从字段里 pick
@@ -159,6 +216,7 @@ export const DROP_TEASER_POOLS: Record<DropSource, string[]> = {
 };
 
 // ========== GenerationLoadingView 的 4 套配置 ==========
+// 所有文案都是运营可配置字段，不允许在组件内硬编码
 export const LOADING_CONFIGS: Record<JobType, LoadingConfig> = {
   ta_moment_purchase: {
     title: '正在与陆沉的当前频段同步',
@@ -169,10 +227,13 @@ export const LOADING_CONFIGS: Record<JobType, LoadingConfig> = {
       '正在生成第一张私密快照…',
       '同频即将建立完成…',
     ],
-    exit_toast: '等陆沉的状态同步好了，我会在「新事件」里叫你',
-    bottom_hint: '可以先去做别的，好了会叫你',
+    exit_toast: '已放进后台，准备好了我会在「新事件」里叫你 · 想直接看的话留在这里就行',
+    exit_hint: '放后台',
+    bottom_hint: '守在这里等他，一准备好就能看到第一张快照',
+    stay_reward_hint: '留下来可以直接看到结果',
     theme: 'ta_moment',
     estimated_ms: 8000,
+    exit_behavior: 'to_drop',
   },
   date: {
     title: '陆沉收到了你的邀请',
@@ -183,10 +244,13 @@ export const LOADING_CONFIGS: Record<JobType, LoadingConfig> = {
       '正在驱车前往约定的地点…',
       '他已经到了，正在路灯下等你…',
     ],
-    exit_toast: '等他到了约定的地点，我会在「新事件」里叫你',
-    bottom_hint: '可以先回去做别的，他会等你',
+    exit_toast: '已放进后台，等他到了我会在「新事件」里叫你 · 想直接进场景就留在这里',
+    exit_hint: '放后台',
+    bottom_hint: '守在这里，他到了你立刻就能见到他',
+    stay_reward_hint: '留下来可以直接见到他',
     theme: 'date',
     estimated_ms: 9000,
+    exit_behavior: 'to_drop',
   },
   game_scene: {
     title: '陆沉在布置游戏桌',
@@ -197,10 +261,13 @@ export const LOADING_CONFIGS: Record<JobType, LoadingConfig> = {
       '他把卡片洗了洗，放在桌子中央…',
       '他抬起头，好像在等你入座…',
     ],
-    exit_toast: '场景布置好了，我会在「新事件」里叫你',
-    bottom_hint: '先去别处走走，坐下之前他会让你期待一会',
+    exit_toast: '已放进后台，场景好了我会在「新事件」里叫你 · 留下来可以直接入座',
+    exit_hint: '放后台',
+    bottom_hint: '守在这里，他坐下的那一刻你就能入座',
+    stay_reward_hint: '留下来可以直接入座',
     theme: 'game_scene',
     estimated_ms: 7000,
+    exit_behavior: 'to_drop',
   },
   game_settlement: {
     title: '陆沉在回忆你们刚才的那一局',
@@ -211,10 +278,13 @@ export const LOADING_CONFIGS: Record<JobType, LoadingConfig> = {
       '他在选一张最像今天氛围的照片…',
       '他盖上了那枚只有你们知道的印章…',
     ],
-    exit_toast: '羁绊票根写好了，我会在「新事件」里叫你',
-    bottom_hint: '先歇一会，他想认真一点',
+    exit_toast: '这张羁绊票根已经悄悄收进你的档案里了',
+    exit_hint: '不等了',
+    bottom_hint: '多等一会，就能亲手收到这张票根',
+    stay_reward_hint: '留下来可以亲手收到票根',
     theme: 'game_settlement',
     estimated_ms: 8000,
+    exit_behavior: 'to_home_silent', // 游戏结算特例：退出直接回首页，不走新事件
   },
 };
 

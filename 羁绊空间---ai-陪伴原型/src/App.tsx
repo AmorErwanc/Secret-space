@@ -47,7 +47,9 @@ import {
   DropSource,
   Clue,
   ChatTrigger,
-  DROP_TEASER_POOLS,
+  ArchiveEntry,
+  ARCHIVE_TAB_OF_SOURCE,
+  UP_NEW_BADGES,
   LOADING_CONFIGS,
   SOURCE_LABEL,
   pickTeaser,
@@ -64,11 +66,22 @@ export default function App() {
 
   const [taMomentState, setTaMomentState] = useState<'unpaid' | 'active' | 'ended'>('unpaid');
 
-  // 异步作业池 / 事件池 / 线索
+  // 异步作业池 / 事件池 / 线索 / 羁绊档案
   const [jobs, setJobs] = useState<Job[]>([]);
   const [drops, setDrops] = useState<Drop[]>([]);
   const [clues, setClues] = useState<Clue[]>([]);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [archiveEntries, setArchiveEntries] = useState<ArchiveEntry[]>([]);
+  // Ta 的此刻 激活卡动态文字：最新一张快照的 summary，由自动掉落刷新
+  const [latestMomentSummary, setLatestMomentSummary] = useState<{
+    mood: string;
+    location: string;
+    activity: string;
+  }>({
+    mood: '安静',
+    location: '私人画室',
+    activity: '正在构思新的作品',
+  });
 
   // 浮层
   const [showPurchaseSheet, setShowPurchaseSheet] = useState(false);
@@ -108,7 +121,14 @@ export default function App() {
   };
 
   // ============================================================
-  // Job 启动 / 掉落
+  // Job 启动 / Drop 产出 / 档案沉淀
+  // ------------------------------------------------------------
+  // 核心规则（见 reply-03.md 第 2 节）：
+  //  - 用户【守在 loading 页】 → Job ready → 直接跳目标页 + Drop 立即 consumed
+  //  - 用户【点 × 最小化】 → Job 后台继续跑 → ready → 按 exit_behavior：
+  //      · to_drop       → 落新事件 NewDropBar，等用户点击
+  //      · to_home_silent→ 静默回首页，不通知新事件（game_settlement 专用）
+  //  - 不管哪条路径，资产都会沉淀进羁绊档案
   // ============================================================
   function startJob(jobType: JobType, input?: Record<string, unknown>) {
     const jobId = genId('job');
@@ -150,28 +170,72 @@ export default function App() {
       };
       const source = sourceMap[jobType];
       const dropId = genId('drop');
-      const drop: Drop = {
-        drop_id: dropId,
-        source_module: source,
-        record_id: genId('rec'),
-        created_at: Date.now(),
-        status: 'ready',
-        progress: 1,
-        teaser_copy: pickTeaser(source),
-        cover_thumb: '',
-        target_view: targetMap[jobType],
-        expires_at: Date.now() + 24 * 3600 * 1000,
-      };
-      setDrops((prev) => [drop, ...prev]);
-      setJobs((prev) =>
-        prev.map((j) =>
-          j.job_id === jobId
-            ? { ...j, status: 'ready', progress: 1, ready_at: Date.now(), drop_id: dropId }
-            : j
-        )
-      );
-      setActiveJobId((cur) => (cur === jobId ? null : cur));
-      if (jobType === 'ta_moment_purchase') setTaMomentState('active');
+      const recordId = genId('rec');
+      const targetView = targetMap[jobType];
+
+      // 通过 setActiveJobId 的函数式更新判断用户是否还守着 loading 页
+      setActiveJobId((cur) => {
+        const userWaited = cur === jobId;
+
+        // Drop 产出：守到底 → 直接 consumed；最小化退出 → 看 exit_behavior
+        const dropStatus: Drop['status'] = userWaited
+          ? 'consumed'
+          : cfg.exit_behavior === 'to_home_silent'
+            ? 'consumed' // game_settlement 最小化也算 consumed，因为不通知
+            : 'ready';
+
+        const drop: Drop = {
+          drop_id: dropId,
+          source_module: source,
+          record_id: recordId,
+          created_at: Date.now(),
+          status: dropStatus,
+          progress: 1,
+          teaser_copy: pickTeaser(source),
+          cover_thumb: '',
+          target_view: targetView,
+          expires_at: Date.now() + 24 * 3600 * 1000,
+          archived_at: Date.now(),
+          favorited: false,
+        };
+        setDrops((prev) => [drop, ...prev]);
+
+        // 档案沉淀（所有资产都进，不管从哪条路径进入）
+        const archiveEntry: ArchiveEntry = {
+          entry_id: genId('arch'),
+          source_module: source,
+          record_id: recordId,
+          tab: ARCHIVE_TAB_OF_SOURCE[source],
+          title: makeArchiveTitle(source, input),
+          subtitle: drop.teaser_copy,
+          cover_thumb: '',
+          created_at: Date.now(),
+          favorited: false,
+          clue_sent: false,
+          source_drop_id: dropId,
+        };
+        setArchiveEntries((prev) => [archiveEntry, ...prev]);
+
+        // Job 状态更新
+        setJobs((prev) =>
+          prev.map((j) =>
+            j.job_id === jobId
+              ? { ...j, status: 'ready', progress: 1, ready_at: Date.now(), drop_id: dropId }
+              : j
+          )
+        );
+
+        if (jobType === 'ta_moment_purchase') setTaMomentState('active');
+
+        // 守到底 → 直接跳目标页
+        if (userWaited) {
+          setCurrentView(targetView);
+          return null;
+        }
+        // 最小化且是 game_settlement → 静默（已经在 minimizeActiveJob 里处理了 setCurrentView('home')）
+        // 最小化且是其它 → Drop 保持 ready，等用户从 NewDropBar 点击
+        return cur;
+      });
     }, cfg.estimated_ms);
 
     return jobId;
@@ -190,8 +254,33 @@ export default function App() {
     const job = jobs.find((j) => j.job_id === activeJobId);
     if (!job) return;
     const cfg = LOADING_CONFIGS[job.job_type];
-    showToast(cfg.exit_toast);
-    setActiveJobId(null);
+
+    if (cfg.exit_behavior === 'to_home_silent') {
+      // game_settlement 特例：静默回首页，Job 继续后台跑，结果沉淀档案
+      showToast(cfg.exit_toast);
+      setActiveJobId(null);
+      setCurrentView('home');
+    } else {
+      // 其它：最小化到新事件
+      showToast(cfg.exit_toast);
+      setActiveJobId(null);
+    }
+  }
+
+  // 档案标题生成器（本期简化版）
+  function makeArchiveTitle(source: DropSource, input?: Record<string, unknown>): string {
+    if (source === 'date_ready') {
+      const place = (input?.place as string) || '某个地方';
+      const weather = (input?.weather as string) || '';
+      return `和陆沉的${place}之约${weather ? ' · ' + weather : ''}`;
+    }
+    if (source === 'ta_moment_first') return '陆沉的首张私密快照';
+    if (source === 'ta_moment_snapshot') return '陆沉的新快照';
+    if (source === 'game_scene_ready') return '一局真心话大冒险';
+    if (source === 'game_settlement_ready') return '你们的羁绊票根';
+    if (source === 'ta_world_browser') return '陆沉的浏览器记录';
+    if (source === 'ta_world_shopping') return '陆沉的购物清单';
+    return '新的羁绊片段';
   }
 
   // ============================================================
@@ -232,18 +321,55 @@ export default function App() {
     if (taMomentState === 'active') {
       const t1 = setInterval(() => {
         const src: DropSource = 'ta_moment_snapshot';
-        setDrops((prev) => [
+        const recId = genId('rec');
+        const dropId = genId('drop');
+        // 模拟模型生成的状态摘要（生产侧为真实 LLM 输出）
+        const moodPool = ['沉默', '有点想你', '心情不错', '有点累', '发呆', '专注'];
+        const locPool = ['私人画室', '阳台', '老地方的咖啡馆', '天台', '车里', '书房'];
+        const actPool = [
+          '对着一张旧照片出神',
+          '反复点开你的对话框又退出',
+          '在看窗外的雨',
+          '刚挂了一通电话',
+          '戴着耳机没动',
+          '翻着你之前发给他的链接',
+        ];
+        const summary = {
+          mood: moodPool[Math.floor(Math.random() * moodPool.length)],
+          location: locPool[Math.floor(Math.random() * locPool.length)],
+          activity: actPool[Math.floor(Math.random() * actPool.length)],
+        };
+        setLatestMomentSummary(summary);
+
+        const newDrop: Drop = {
+          drop_id: dropId,
+          source_module: src,
+          record_id: recId,
+          created_at: Date.now(),
+          status: 'ready',
+          progress: 1,
+          teaser_copy: pickTeaser(src),
+          cover_thumb: '',
+          target_view: 'moment',
+          expires_at: Date.now() + 24 * 3600 * 1000,
+          snapshot_summary: summary,
+          archived_at: Date.now(),
+          favorited: false,
+        };
+        setDrops((prev) => [newDrop, ...prev]);
+        setArchiveEntries((prev) => [
           {
-            drop_id: genId('drop'),
+            entry_id: genId('arch'),
             source_module: src,
-            record_id: genId('rec'),
-            created_at: Date.now(),
-            status: 'ready',
-            progress: 1,
-            teaser_copy: pickTeaser(src),
+            record_id: recId,
+            tab: 'ta_moment',
+            title: `陆沉 · ${summary.location}`,
+            subtitle: `${summary.mood} · ${summary.activity}`,
             cover_thumb: '',
-            target_view: 'moment',
-            expires_at: Date.now() + 24 * 3600 * 1000,
+            created_at: Date.now(),
+            favorited: false,
+            clue_sent: false,
+            source_drop_id: dropId,
           },
           ...prev,
         ]);
@@ -321,6 +447,7 @@ export default function App() {
             <HomeView
               key="home"
               taMomentState={taMomentState}
+              latestMomentSummary={latestMomentSummary}
               onArchive={() => setCurrentView('archive')}
               onOpenMoment={() => setCurrentView('moment')}
               onPurchase={() => setShowPurchaseSheet(true)}
@@ -647,6 +774,7 @@ function OpeningView({ onDone }: { onDone: () => void }) {
 // ============================================================
 interface HomeViewProps {
   taMomentState: 'unpaid' | 'active' | 'ended';
+  latestMomentSummary: { mood: string; location: string; activity: string };
   onArchive: () => void;
   onOpenMoment: () => void;
   onPurchase: () => void;
@@ -656,8 +784,16 @@ interface HomeViewProps {
   onShopping: () => void;
 }
 
+// 「上新」运营配置命中判断（本期硬编码 UP_NEW_BADGES，生产走后台配置）
+function getUpNewBadge(themeId: string): string | null {
+  const now = Date.now();
+  const hit = UP_NEW_BADGES.find((b) => b.theme_id === themeId && b.until > now);
+  return hit ? hit.label : null;
+}
+
 function HomeView({
   taMomentState,
+  latestMomentSummary,
   onArchive,
   onOpenMoment,
   onPurchase,
@@ -666,6 +802,9 @@ function HomeView({
   onBrowser,
   onShopping,
 }: HomeViewProps) {
+  // 「上新」角标：从运营配置中读取，过期自动消失
+  const browserUpNew = getUpNewBadge('ta_world_browser');
+  const shoppingUpNew = getUpNewBadge('ta_world_shopping');
   const banner =
     'https://images.unsplash.com/photo-1518531933037-91b2f5f229cc?q=80&w=1000&auto=format&fit=crop';
 
@@ -758,15 +897,32 @@ function HomeView({
                   </div>
                   <Sparkles size={16} className="text-pink-400 animate-pulse" />
                 </div>
-                <div className="space-y-3">
-                  <p className="text-sm text-pink-950/90 leading-relaxed">
-                    陆沉正在{' '}
-                    <span className="text-pink-600 font-bold underline underline-offset-4">
-                      私人画室
-                    </span>{' '}
-                    停留，似乎在构思新的作品...
+                {/* 动态刷新文字：每次 ta_moment_snapshot 掉落时由父层更新 latestMomentSummary，
+                    AnimatePresence 带 key 让旧文字淡出 + 新文字下滑上移，柔光脉冲放在卡片整体 box-shadow 上 */}
+                <div className="space-y-1.5 relative">
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={`${latestMomentSummary.location}-${latestMomentSummary.activity}`}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={{ duration: 0.6, ease: 'easeOut' }}
+                      className="space-y-1"
+                    >
+                      <p className="text-base font-bold text-pink-950 leading-snug">
+                        陆沉 ·{' '}
+                        <span className="text-pink-600 underline underline-offset-4">
+                          {latestMomentSummary.location}
+                        </span>
+                      </p>
+                      <p className="text-xs text-pink-900/70 leading-relaxed">
+                        {latestMomentSummary.activity}
+                      </p>
+                    </motion.div>
+                  </AnimatePresence>
+                  <p className="text-[10px] text-pink-900/40 pt-1">
+                    心情：{latestMomentSummary.mood} · 查看当前此刻 →
                   </p>
-                  <p className="text-[10px] text-pink-900/40">查看当前此刻 →</p>
                 </div>
               </motion.div>
             ) : (
@@ -827,9 +983,11 @@ function HomeView({
                 onClick={onBrowser}
                 className="bg-gradient-to-br from-[#FFF9F5] to-white border border-orange-50/50 shadow-sm rounded-2xl p-4 relative overflow-hidden min-h-[130px] active:scale-95 transition-transform cursor-pointer"
               >
-                <div className="absolute top-0 right-0 bg-red-400 text-white text-[9px] px-2 py-0.5 rounded-bl-lg">
-                  日更
-                </div>
+                {browserUpNew && (
+                  <div className="absolute top-0 left-0 bg-gradient-to-r from-rose-500 to-pink-500 text-white text-[9px] px-2 py-0.5 rounded-br-lg font-bold tracking-wide shadow-sm">
+                    {browserUpNew}
+                  </div>
+                )}
                 <Globe size={18} className="text-orange-400 mb-2" />
                 <h4 className="text-gray-800 font-bold text-sm mb-1">Ta 的浏览器记录</h4>
                 <p className="text-gray-500 text-[10px] leading-relaxed">
@@ -840,9 +998,11 @@ function HomeView({
                 onClick={onShopping}
                 className="bg-gradient-to-br from-[#FFF5F9] to-white border border-pink-50/50 shadow-sm rounded-2xl p-4 relative overflow-hidden min-h-[130px] active:scale-95 transition-transform cursor-pointer"
               >
-                <div className="absolute top-0 right-0 bg-red-400 text-white text-[9px] px-2 py-0.5 rounded-bl-lg">
-                  日更
-                </div>
+                {shoppingUpNew && (
+                  <div className="absolute top-0 left-0 bg-gradient-to-r from-rose-500 to-pink-500 text-white text-[9px] px-2 py-0.5 rounded-br-lg font-bold tracking-wide shadow-sm">
+                    {shoppingUpNew}
+                  </div>
+                )}
                 <ShoppingBag size={18} className="text-pink-400 mb-2" />
                 <h4 className="text-gray-800 font-bold text-sm mb-1">Ta 的购物清单</h4>
                 <p className="text-gray-500 text-[10px] leading-relaxed">
