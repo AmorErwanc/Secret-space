@@ -932,7 +932,25 @@ function MomentView({ onBack, onOpenTracking }: { onBack: () => void; onOpenTrac
       </header>
 
       <div className="flex-1 overflow-y-auto no-scrollbar">
+        {/* 1. 顶部 Hero：全生命体征同频卡片 */}
         <div className="relative px-6 pt-6 pb-4 bg-gradient-to-b from-pink-50 to-white overflow-hidden">
+          {/* 动态微气候动效 */}
+          <div className="absolute inset-0 pointer-events-none">
+            {[...Array(6)].map((_, i) => (
+              <motion.div
+                key={i}
+                initial={{ y: 100, x: Math.random() * 300, opacity: 0 }}
+                animate={{
+                  y: [-20, -200],
+                  opacity: [0, 0.4, 0],
+                  x: (Math.random() * 300) + (Math.sin(i) * 20),
+                }}
+                transition={{ duration: 6 + Math.random() * 4, repeat: Infinity, delay: i * 1.2 }}
+                className="absolute w-3 h-3 bg-pink-200/40 rounded-full blur-[2px]"
+              />
+            ))}
+          </div>
+
           <div className="relative z-10 bg-white/80 backdrop-blur-md rounded-3xl border border-pink-100 shadow-xl shadow-pink-100/50 p-5">
             <div className="flex items-start gap-4">
               <div className="bg-slate-100 rounded-lg p-2.5 flex items-center justify-center">
@@ -941,7 +959,7 @@ function MomentView({ onBack, onOpenTracking }: { onBack: () => void; onOpenTrac
               <div className="flex-1 grid grid-cols-2 gap-y-4">
                 <div className="space-y-0.5">
                   <p className="text-[10px] text-slate-400 font-bold tracking-wider uppercase">
-                    实时状态
+                    实时状态 / STATUS
                   </p>
                   <p className="text-base font-bold text-purple-600">甜蜜愉悦</p>
                 </div>
@@ -955,7 +973,9 @@ function MomentView({ onBack, onOpenTracking }: { onBack: () => void; onOpenTrac
                 </div>
                 <div className="space-y-1.5 pr-2">
                   <div className="flex justify-between items-center">
-                    <p className="text-[9px] text-slate-500 font-bold uppercase">能量储备</p>
+                    <p className="text-[9px] text-slate-500 font-bold tracking-wider uppercase">
+                      能量储备 / ENERGY
+                    </p>
                     <span className="text-[9px] font-bold text-slate-600">85%</span>
                   </div>
                   <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
@@ -967,7 +987,9 @@ function MomentView({ onBack, onOpenTracking }: { onBack: () => void; onOpenTrac
                 </div>
                 <div className="space-y-1.5 pl-2">
                   <div className="flex justify-between items-center">
-                    <p className="text-[9px] text-slate-500 font-bold uppercase">心理压力</p>
+                    <p className="text-[9px] text-slate-500 font-bold tracking-wider uppercase">
+                      心理压力 / STRESS
+                    </p>
                     <span className="text-[9px] font-bold text-slate-600">12%</span>
                   </div>
                   <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
@@ -982,9 +1004,10 @@ function MomentView({ onBack, onOpenTracking }: { onBack: () => void; onOpenTrac
           </div>
         </div>
 
+        {/* 2. 中部：期待值管理 */}
         <div className="px-6 py-4">
           <div className="bg-slate-50 rounded-full py-2.5 px-4 flex items-center justify-center border border-slate-100">
-            <span className="text-[11px] text-slate-500 font-medium">
+            <span className="text-[11px] text-slate-500 font-medium tracking-wide">
               距离下一次深度追踪掉落还有：
               <span className="text-purple-500 font-bold tabular-nums">02:15:30</span>
             </span>
@@ -1071,86 +1094,223 @@ function DateResultView({
   setIsPureMode,
   onBack,
   onTakeToChat,
+  showToast,
 }: DateResultViewProps) {
-  const [paragraph, setParagraph] = useState(0);
-  const paragraphs = [
-    `${weather}下的${place}，空气里像撒了一层金粉。陆沉靠在石栏上，远远看到你的时候，他笑了一下，像是等了很久。`,
-    `"你来了。"他把手里拎着的纸袋递过来，轻描淡写的一句，却藏不住声音里的温度。`,
-    `你们并肩慢慢走着，他偶尔偏过头看你，目光在你脸上多停了几秒，才又装作看向远处。${atmosphere}的气氛在两个人之间一点点发酵。`,
-    `"今天就这样吧。"临别时他说，顿了一下又补了半句，"……下次还想来。"`,
-  ];
-
   return (
     <motion.div
+      key="date_result"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex-1 flex flex-col bg-gradient-to-b from-orange-50 via-rose-50 to-pink-50"
+      className="relative w-full h-full flex-1 overflow-hidden bg-white"
     >
-      <header className="px-4 pt-14 pb-3 flex items-center justify-between">
-        <button
-          onClick={onBack}
-          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/80 shadow-sm active:scale-90 transition-transform"
-        >
-          <ChevronLeft size={20} className="text-orange-900" />
-        </button>
-        <p className="text-xs font-bold text-orange-900 tracking-widest">{scene}</p>
-        <button
-          onClick={() => setIsPureMode(!isPureMode)}
-          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/80 shadow-sm active:scale-90 transition-transform"
-        >
-          <Eye size={16} className="text-orange-900" />
-        </button>
-      </header>
+      {/* AVG 互动轻小说页面 */}
+      {/* Z-index 1: 底层全局场景图 */}
+      <div className="absolute inset-0 z-0 overflow-hidden">
+        <motion.img
+          src="https://picsum.photos/seed/date_scene/1080/1920"
+          animate={{ scale: isPureMode ? 1.05 : 1 }}
+          transition={{ duration: 1 }}
+          className="w-full h-full object-cover"
+          referrerPolicy="no-referrer"
+        />
+      </div>
 
-      <div className="flex-1 overflow-y-auto no-scrollbar px-5 pb-32">
+      {/* Z-index 2: 中层渐变遮罩 */}
+      <motion.div
+        animate={{ opacity: isPureMode ? 0 : 1 }}
+        transition={{ duration: 0.5 }}
+        className="absolute inset-0 z-[1] bg-gradient-to-b from-white/0 via-white/80 to-white pointer-events-none"
+      />
+
+      {/* Z-index 3: 内容滚动层 */}
+      <div
+        className={`relative z-10 w-full h-full pt-[40vh] overflow-y-auto no-scrollbar transition-opacity duration-500 ${
+          isPureMode ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
+        <div className="px-6 pb-40 space-y-8">
+          {/* 基础信息 */}
+          <div className="flex flex-wrap gap-2">
+            <span className="px-3 py-1 bg-white/40 backdrop-blur-md border border-white/40 rounded-full text-[10px] text-slate-600 font-medium">
+              📍 {place}
+            </span>
+            <span className="px-3 py-1 bg-white/40 backdrop-blur-md border border-white/40 rounded-full text-[10px] text-slate-600 font-medium">
+              ☁️ {weather}
+            </span>
+            <span className="px-3 py-1 bg-white/40 backdrop-blur-md border border-white/40 rounded-full text-[10px] text-slate-600 font-medium">
+              ✨ {atmosphere}
+            </span>
+            <span className="px-3 py-1 bg-white/40 backdrop-blur-md border border-white/40 rounded-full text-[10px] text-slate-600 font-medium">
+              🎭 {scene}
+            </span>
+          </div>
+
+          {/* 剧情流排版 A（旁白块） */}
+          <div className="relative pl-4 border-l border-purple-200/50">
+            <p className="text-slate-600 text-sm leading-loose tracking-wide">
+              晚风裹挟着海浪的咸湿气息吹过，路灯的光晕在微雨中被拉得很长。
+              你站在约定的地点，远远地看见那个熟悉的身影正从阴影中走来。
+              他今天穿了一件深灰色的风衣，领口微微竖起，显得比平时更加沉稳。
+            </p>
+          </div>
+
+          {/* 剧情流排版 B（对话卡片） */}
+          <div className="space-y-6">
+            <motion.div
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="bg-white/60 backdrop-blur-lg border border-white/40 rounded-2xl p-4 shadow-sm max-w-[85%]"
+            >
+              <div className="flex items-center gap-3 mb-2">
+                <img
+                  src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&h=100&fit=crop"
+                  className="w-8 h-8 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+                <span className="text-xs font-bold text-slate-800">陆沉</span>
+                <div className="flex gap-0.5 items-center">
+                  {[1, 2, 3].map((i) => (
+                    <motion.div
+                      key={i}
+                      animate={{ height: [4, 10, 4] }}
+                      transition={{ duration: 0.5, repeat: Infinity, delay: i * 0.1 }}
+                      className="w-0.5 bg-purple-400 rounded-full"
+                    />
+                  ))}
+                </div>
+              </div>
+              <p className="text-sm text-slate-700 leading-relaxed">
+                "抱歉，让你久等了。刚才在路上看到这个，觉得你会喜欢，就耽搁了一会儿。"
+              </p>
+            </motion.div>
+
+            <div className="relative pl-4 border-l border-purple-200/50">
+              <p className="text-slate-600 text-sm leading-loose tracking-wide">
+                他递过来一个精致的小纸袋，里面散发着淡淡的哈密瓜清香。
+                你抬起头，正好撞进他那双温柔得近乎溺人的眼眸里。
+              </p>
+            </div>
+
+            <motion.div
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.5 }}
+              className="bg-white/60 backdrop-blur-lg border border-white/40 rounded-2xl p-4 shadow-sm max-w-[85%]"
+            >
+              <div className="flex items-center gap-3 mb-2">
+                <img
+                  src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&h=100&fit=crop"
+                  className="w-8 h-8 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+                <span className="text-xs font-bold text-slate-800">陆沉</span>
+                <Volume2 size={12} className="text-purple-400" />
+              </div>
+              <p className="text-sm text-slate-700 leading-relaxed">
+                "走吧，晚风有些凉，我们去前面那家店坐坐？"
+              </p>
+            </motion.div>
+          </div>
+
+          {/* 底部指引 */}
+          <div className="flex flex-col items-center gap-2 py-8">
+            <motion.div
+              animate={{ y: [0, 5, 0] }}
+              transition={{ duration: 1.5, repeat: Infinity }}
+              className="text-purple-300"
+            >
+              ▼
+            </motion.div>
+            <span className="text-[10px] text-slate-400 tracking-widest">点击继续阅读</span>
+          </div>
+
+          {/* 短对话互动区 */}
+          <div className="pt-8 border-t border-slate-100 space-y-4">
+            <div className="flex justify-between items-center">
+              <span className="text-[10px] text-slate-400 font-bold tracking-wider">
+                剩余互动回合 10/10
+              </span>
+              <Sparkles size={14} className="text-purple-300" />
+            </div>
+            <div className="bg-slate-50 rounded-2xl p-3 flex items-center gap-3 border border-slate-100">
+              <input
+                type="text"
+                placeholder="输入你的回应..."
+                className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-300"
+              />
+              <button className="w-8 h-8 rounded-full bg-purple-400 text-white flex items-center justify-center active:scale-90 transition-transform">
+                <Send size={14} />
+              </button>
+            </div>
+          </div>
+
+          {/* 带去聊天按钮 */}
+          <div className="pt-6">
+            <button
+              onClick={onTakeToChat}
+              className="w-full py-3.5 bg-gradient-to-r from-purple-400 to-pink-400 text-white text-sm font-bold rounded-full shadow-lg shadow-purple-200/60 active:scale-95 transition-transform flex items-center justify-center gap-2"
+            >
+              <Send size={14} />
+              带去聊天
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Z-index 4: 顶层控件层 */}
+      <div className="absolute inset-0 z-[50] pointer-events-none">
+        {/* 正常模式按钮 */}
         {!isPureMode && (
-          <div className="relative w-full h-52 rounded-3xl overflow-hidden shadow-xl shadow-orange-200/40 mb-5">
-            <img
-              src="https://images.unsplash.com/photo-1502691876148-a84978e59af8?w=800"
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
-            <div className="absolute bottom-3 left-4 text-white drop-shadow-md">
-              <p className="text-[10px] tracking-widest opacity-80">{weather}</p>
-              <p className="text-sm font-bold">{place}</p>
+          <div className="absolute inset-0 pointer-events-none">
+            <div className="absolute top-4 left-4 z-50 pointer-events-auto">
+              <button
+                onClick={onBack}
+                className="w-10 h-10 rounded-full bg-white/60 backdrop-blur-md border border-white/40 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
+              >
+                <ArrowLeft size={20} className="text-slate-800" />
+              </button>
+            </div>
+            <div className="absolute top-4 right-4 z-50 pointer-events-auto">
+              <button
+                onClick={() => setIsPureMode(true)}
+                className="w-10 h-10 rounded-full bg-white/60 backdrop-blur-md border border-white/40 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
+              >
+                <Eye size={20} className="text-slate-800" />
+              </button>
             </div>
           </div>
         )}
 
-        <div className="space-y-4">
-          {paragraphs.slice(0, paragraph + 1).map((p, i) => (
-            <motion.p
-              key={i}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
-              className="text-[13px] leading-loose text-orange-950/90 font-serif"
-            >
-              {p}
-            </motion.p>
-          ))}
-        </div>
-
-        {paragraph < paragraphs.length - 1 && (
-          <button
-            onClick={() => setParagraph((p) => p + 1)}
-            className="mt-8 w-full py-3 bg-white/80 border border-orange-200 rounded-full text-xs text-orange-700 font-bold active:scale-95 transition-transform"
+        {/* 纯净全景模式 */}
+        {isPureMode && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setIsPureMode(false)}
+            className="absolute inset-0 pointer-events-auto flex flex-col justify-between p-8"
           >
-            继续 →
-          </button>
+            <div />
+            <div className="flex flex-col items-center gap-12">
+              <div className="w-full flex justify-end">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    showToast('图片已保存至相册');
+                  }}
+                  className="px-6 py-3 bg-white/20 backdrop-blur-xl border border-white/30 rounded-full text-white text-sm font-bold flex items-center gap-2 active:scale-95 transition-transform"
+                >
+                  <Download size={18} />
+                  保存图片
+                </button>
+              </div>
+              <p className="text-white/60 text-xs tracking-widest animate-pulse text-center">
+                单击屏幕任意处恢复阅读
+              </p>
+            </div>
+          </motion.div>
         )}
-      </div>
-
-      <div className="absolute bottom-0 left-0 right-0 px-4 pb-5 pt-3 bg-gradient-to-t from-white via-white/95 to-transparent">
-        <button
-          onClick={onTakeToChat}
-          className="w-full py-3.5 bg-gradient-to-r from-orange-400 to-rose-400 text-white text-sm font-bold rounded-full shadow-lg shadow-orange-200/60 active:scale-95 transition-transform flex items-center justify-center gap-2"
-        >
-          <Send size={14} />
-          带去聊天
-        </button>
       </div>
     </motion.div>
   );
@@ -1192,74 +1352,359 @@ interface GameViewProps {
 function GameView({
   onBack,
   gameRound,
+  setGameRound,
+  gameState,
+  setGameState,
+  taDice,
+  setTaDice,
+  myDice,
+  setMyDice,
   currentQuestion,
+  setCurrentQuestion,
+  activeSpeaker,
+  setActiveSpeaker,
+  currentDialogue,
+  setCurrentDialogue,
+  cardPosition,
+  setCardPosition,
   userAnswer,
   setUserAnswer,
+  isDiceSpinning,
+  setIsDiceSpinning,
+  gameWinner,
+  setGameWinner,
+  showEmojiFeedback,
+  setShowEmojiFeedback,
   onFinish,
+  showToast,
 }: GameViewProps) {
   return (
     <motion.div
+      key="game_truth_or_dare"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex-1 flex flex-col bg-gradient-to-b from-purple-100 via-indigo-50 to-blue-50"
+      className="relative w-full h-full flex-1 overflow-hidden flex flex-col"
     >
-      <header className="px-4 pt-14 pb-3 flex items-center justify-between">
+      {/* 梦幻背景 */}
+      <div className="absolute inset-0 bg-gradient-to-br from-amber-50/50 via-rose-50/50 to-purple-100/50 -z-10" />
+      <div className="absolute top-1/4 -left-20 w-64 h-64 bg-pink-200/30 rounded-full blur-3xl" />
+      <div className="absolute bottom-1/4 -right-20 w-64 h-64 bg-purple-200/30 rounded-full blur-3xl" />
+
+      {/* 爱心粒子 */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        {[...Array(12)].map((_, i) => (
+          <div
+            key={i}
+            className="absolute text-pink-300/20 animate-float"
+            style={{
+              left: `${Math.random() * 100}%`,
+              top: `${100 + Math.random() * 20}%`,
+              animationDelay: `${Math.random() * 10}s`,
+              fontSize: `${12 + Math.random() * 15}px`,
+            }}
+          >
+            ❤️
+          </div>
+        ))}
+      </div>
+
+      {/* 顶部操作区 */}
+      <header className="absolute top-0 left-0 right-0 z-50 px-6 pt-14 pb-4 flex items-center justify-between">
         <button
           onClick={onBack}
-          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/80 shadow-sm active:scale-90 transition-transform"
+          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/40 backdrop-blur-xl border border-white/40 shadow-sm active:scale-90 transition-transform"
         >
-          <ChevronLeft size={20} className="text-purple-900" />
+          <ArrowLeft size={20} className="text-slate-800" />
         </button>
-        <p className="text-xs font-bold text-purple-900 tracking-widest">
-          真心话大冒险 · 第 {gameRound} 回合
-        </p>
-        <div className="w-10" />
-      </header>
 
-      <div className="flex-1 flex flex-col items-center justify-center px-6">
-        {/* Ta 头像 */}
-        <div className="flex flex-col items-center mb-6">
-          <div className="w-20 h-20 rounded-full border-4 border-white shadow-xl overflow-hidden">
-            <img
-              src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=200"
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-          </div>
-          <p className="text-xs font-bold text-purple-900 mt-2">陆沉</p>
-        </div>
-
-        {/* 问题卡 */}
-        <motion.div
-          initial={{ scale: 0.9, opacity: 0, y: -20 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
-          className="w-full bg-white rounded-2xl shadow-xl shadow-purple-200/50 p-6 border border-purple-100"
-        >
-          <div className="flex items-center gap-2 mb-3">
-            <Sparkles size={14} className="text-purple-500" />
-            <p className="text-[10px] font-bold text-purple-500 tracking-widest">真心话</p>
-          </div>
-          <p className="text-sm text-purple-950 leading-relaxed">{currentQuestion}</p>
-        </motion.div>
-
-        {/* 输入区 */}
-        <div className="w-full mt-6">
-          <textarea
-            value={userAnswer}
-            onChange={(e) => setUserAnswer(e.target.value)}
-            placeholder="把你的答案告诉他..."
-            className="w-full h-24 bg-white/80 border border-purple-200 rounded-2xl p-3 text-xs text-purple-950 resize-none focus:outline-none focus:ring-2 focus:ring-purple-300"
-          />
+        <div className="px-4 py-1 bg-white/40 backdrop-blur-xl rounded-full border border-white/40 shadow-sm">
+          <span className="text-[10px] font-bold text-slate-500 tracking-widest uppercase">
+            Round {gameRound} / 5
+          </span>
         </div>
 
         <button
-          onClick={onFinish}
-          className="mt-6 px-10 py-3 bg-gradient-to-r from-purple-400 to-indigo-400 text-white text-sm font-bold rounded-full shadow-lg shadow-purple-200/60 active:scale-95 transition-transform flex items-center gap-2"
+          onClick={() => showToast('正在调取历史对局记录...')}
+          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/40 backdrop-blur-xl border border-white/40 shadow-sm active:scale-90 transition-transform"
         >
-          <Star size={14} />
-          查看本局结算
+          <Clock size={20} className="text-slate-500" />
         </button>
+      </header>
+
+      {/* 游戏主舞台 */}
+      <div className="flex-1 relative flex flex-col pt-24 pb-32">
+        {/* 上半区 (Ta 的对峙区) */}
+        <div className="flex-1 flex flex-col items-center justify-start pt-10 relative">
+          <div className="relative">
+            <div className="w-20 h-20 rounded-full border-4 border-white/60 shadow-xl overflow-hidden backdrop-blur-md">
+              <img
+                src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=200&h=200&fit=crop"
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+
+            {/* Ta 的情绪反馈 */}
+            <AnimatePresence>
+              {showEmojiFeedback && (
+                <div
+                  className={`absolute -top-12 left-1/2 -translate-x-1/2 text-4xl ${
+                    gameWinner === 'ta' ? 'animate-scale-up-bounce' : 'animate-shake-fade'
+                  }`}
+                >
+                  {gameWinner === 'ta' ? '✨' : '💦'}
+                </div>
+              )}
+            </AnimatePresence>
+
+            {/* Ta 的骰子 */}
+            <div
+              className={`absolute -bottom-2 -right-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl ${
+                isDiceSpinning ? 'animate-spin-fast' : ''
+              }`}
+            >
+              {isDiceSpinning ? '🎲' : (
+                <>
+                  {taDice === 1 && '⚀'}
+                  {taDice === 2 && '⚁'}
+                  {taDice === 3 && '⚂'}
+                  {taDice === 4 && '⚃'}
+                  {taDice === 5 && '⚄'}
+                  {taDice === 6 && '⚅'}
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Ta 的实时气泡 */}
+          <AnimatePresence>
+            {activeSpeaker === 'ta' && (
+              <motion.div
+                initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.9 }}
+                className="absolute top-32 z-20 bg-white/50 backdrop-blur-xl shadow-xl shadow-rose-100/30 rounded-2xl p-4 max-w-[80%] border border-white/60"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="mt-1 flex gap-0.5 items-center shrink-0">
+                    {[1, 2, 3].map((i) => (
+                      <motion.div
+                        key={i}
+                        animate={{ height: [4, 12, 4] }}
+                        transition={{ duration: 0.5, repeat: Infinity, delay: i * 0.1 }}
+                        className="w-0.5 bg-rose-400 rounded-full"
+                      />
+                    ))}
+                  </div>
+                  <p className="text-sm text-slate-700 leading-relaxed font-medium">
+                    {currentDialogue}
+                  </p>
+                </div>
+                <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-white/50 backdrop-blur-xl rotate-45 border-l border-t border-white/60" />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* 桌面中轴线 (发牌区) */}
+        <div className="h-40 relative flex items-center justify-center z-30">
+          <AnimatePresence>
+            {gameState !== 'rolling' && (
+              <motion.div
+                initial={{ scale: 0, opacity: 0, y: 0 }}
+                animate={{
+                  scale: 1,
+                  opacity: 1,
+                  y: cardPosition === 'top' ? -150 : cardPosition === 'bottom' ? 150 : 0,
+                  rotate: cardPosition === 'center' ? 0 : cardPosition === 'top' ? -5 : 5,
+                }}
+                transition={{ type: 'spring', damping: 20, stiffness: 100 }}
+                className={`w-56 h-36 bg-white/60 backdrop-blur-xl border border-white/60 rounded-3xl shadow-2xl p-6 flex flex-col items-center justify-center text-center relative overflow-hidden ${
+                  gameState === 'dealing' && cardPosition === 'top'
+                    ? 'animate-card-fly-ta'
+                    : gameState === 'dealing' && cardPosition === 'bottom'
+                    ? 'animate-card-fly-me'
+                    : ''
+                }`}
+              >
+                <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-rose-300 to-purple-300" />
+                <Sparkles size={16} className="text-rose-300 mb-3" />
+                <p className="text-slate-700 font-bold text-sm leading-relaxed">
+                  {currentQuestion}
+                </p>
+                <div className="absolute bottom-3 right-4 opacity-10">
+                  <Gamepad2 size={40} />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* 下半区 (我的对峙区) */}
+        <div className="flex-1 flex flex-col items-center justify-end pb-10 relative">
+          {/* 我的实时气泡 */}
+          <AnimatePresence>
+            {activeSpeaker === 'me' && (
+              <motion.div
+                initial={{ opacity: 0, y: -10, scale: 0.9 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -10, scale: 0.9 }}
+                className="absolute bottom-32 z-20 bg-white/50 backdrop-blur-xl shadow-xl shadow-rose-100/30 rounded-2xl p-4 max-w-[80%] border border-white/60"
+              >
+                <p className="text-sm text-slate-700 leading-relaxed font-medium">
+                  {currentDialogue}
+                </p>
+                <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-white/50 backdrop-blur-xl rotate-45 border-r border-b border-white/60" />
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="relative">
+            <div className="w-20 h-20 rounded-full border-4 border-white/60 shadow-xl overflow-hidden backdrop-blur-md">
+              <img
+                src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&h=200&fit=crop"
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+
+            {/* 我的情绪反馈 */}
+            <AnimatePresence>
+              {showEmojiFeedback && (
+                <div
+                  className={`absolute -top-12 left-1/2 -translate-x-1/2 text-4xl ${
+                    gameWinner === 'me' ? 'animate-scale-up-bounce' : 'animate-shake-fade'
+                  }`}
+                >
+                  {gameWinner === 'me' ? '✨' : '💦'}
+                </div>
+              )}
+            </AnimatePresence>
+
+            {/* 我的骰子 */}
+            <div
+              className={`absolute -top-2 -left-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl ${
+                isDiceSpinning ? 'animate-spin-fast' : ''
+              }`}
+            >
+              {isDiceSpinning ? '🎲' : (
+                <>
+                  {myDice === 1 && '⚀'}
+                  {myDice === 2 && '⚁'}
+                  {myDice === 3 && '⚂'}
+                  {myDice === 4 && '⚃'}
+                  {myDice === 5 && '⚄'}
+                  {myDice === 6 && '⚅'}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* 操作控制台 */}
+        <div className="absolute bottom-0 left-0 w-full z-[60] p-6 bg-gradient-to-t from-white/80 via-white/40 to-transparent backdrop-blur-sm">
+          <AnimatePresence mode="wait">
+            {gameState === 'rolling' ? (
+              <motion.button
+                key="roll"
+                initial={{ y: 20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 20, opacity: 0 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  setIsDiceSpinning(true);
+                  setGameState('dealing');
+
+                  setTimeout(() => {
+                    setIsDiceSpinning(false);
+                    const tDice = Math.floor(Math.random() * 6) + 1;
+                    const mDice = Math.floor(Math.random() * 6) + 1;
+                    setTaDice(tDice);
+                    setMyDice(mDice);
+
+                    const winner = tDice >= mDice ? 'ta' : 'me';
+                    setGameWinner(winner);
+                    setShowEmojiFeedback(true);
+
+                    setTimeout(() => {
+                      setShowEmojiFeedback(false);
+                      if (winner === 'ta') {
+                        setActiveSpeaker('ta');
+                        setCurrentDialogue('既然我赢了，那就选真心话吧。');
+                        setCardPosition('bottom');
+                        setGameState('answering');
+                      } else {
+                        setActiveSpeaker('me');
+                        setCurrentDialogue('我赢了！我要问你一个问题。');
+                        setCardPosition('top');
+                        setGameState('answering');
+                        setCurrentQuestion('你最喜欢的季节是什么？');
+                      }
+                    }, 1500);
+                  }, 1200);
+                }}
+                className="w-full h-14 bg-[#FF69B4] text-white font-black text-lg rounded-full shadow-xl shadow-rose-200 active:scale-95 transition-all flex items-center justify-center gap-3"
+              >
+                <Zap size={24} className="fill-white" />
+                摇骰子！
+              </motion.button>
+            ) : (
+              <motion.div
+                key="input"
+                initial={{ y: 20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 20, opacity: 0 }}
+                className="flex gap-3 items-center"
+              >
+                <div className="flex-1 bg-white/40 backdrop-blur-xl rounded-full p-3 border border-white/60 flex items-center gap-3 shadow-sm">
+                  <input
+                    type="text"
+                    value={userAnswer}
+                    onChange={(e) => setUserAnswer(e.target.value)}
+                    placeholder={cardPosition === 'bottom' ? '输入你的真心话回答...' : '输入你的追问...'}
+                    className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400 px-2"
+                  />
+                </div>
+                <button
+                  onClick={() => {
+                    if (!userAnswer) return;
+                    setActiveSpeaker('me');
+                    setCurrentDialogue(userAnswer);
+                    setUserAnswer('');
+                    setGameState('reacting');
+
+                    setTimeout(() => {
+                      setActiveSpeaker('ta');
+                      if (cardPosition === 'bottom') {
+                        setCurrentDialogue('原来是这样... 感觉更了解你一点了。');
+                      } else {
+                        setCurrentDialogue('我最喜欢的季节是秋天，因为那时候的阳光最温柔。');
+                      }
+
+                      setTimeout(() => {
+                        if (gameRound >= 3) {
+                          // 最后一轮：交给异步流程进入结算
+                          onFinish();
+                        } else {
+                          setGameState('rolling');
+                          setGameRound(gameRound + 1);
+                          setActiveSpeaker('ta');
+                          setCurrentDialogue('下一轮开始咯，准备好！');
+                          setCardPosition('center');
+                          setGameWinner(null);
+                        }
+                      }, 3000);
+                    }, 2000);
+                  }}
+                  className="w-12 h-12 rounded-full bg-[#FF69B4] text-white flex items-center justify-center shadow-lg active:scale-90 transition-transform"
+                >
+                  <Send size={20} />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
     </motion.div>
   );
@@ -1277,83 +1722,168 @@ interface GameSettlementViewProps {
 function GameSettlementView({ onTakeToChat, onReplay, onBack }: GameSettlementViewProps) {
   return (
     <motion.div
+      key="game_settlement"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex-1 flex flex-col bg-gradient-to-b from-amber-50 via-orange-50 to-rose-50"
+      className="relative w-full h-full flex-1 overflow-hidden flex flex-col items-center justify-center"
     >
-      <header className="px-4 pt-14 pb-3 flex items-center justify-between">
-        <button
-          onClick={onBack}
-          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/80 shadow-sm active:scale-90 transition-transform"
-        >
-          <ChevronLeft size={20} className="text-amber-900" />
-        </button>
-        <p className="text-xs font-bold text-amber-900 tracking-widest">羁绊票根</p>
-        <div className="w-10" />
-      </header>
+      {/* 梦幻背景 */}
+      <div className="absolute inset-0 bg-gradient-to-br from-amber-50/50 via-rose-50/50 to-purple-100/50 -z-10" />
+      <div className="absolute top-1/4 -left-20 w-64 h-64 bg-pink-200/30 rounded-full blur-3xl" />
+      <div className="absolute bottom-1/4 -right-20 w-64 h-64 bg-purple-200/30 rounded-full blur-3xl" />
 
-      <div className="flex-1 flex items-center justify-center px-6">
-        <motion.div
-          initial={{ scale: 0.8, opacity: 0, rotate: -3 }}
-          animate={{ scale: 1, opacity: 1, rotate: 0 }}
-          transition={{ type: 'spring', stiffness: 120 }}
-          className="relative w-full bg-gradient-to-br from-[#FFFAF2] to-[#FFF0E0] rounded-2xl shadow-2xl shadow-amber-200/50 p-6 border border-amber-200/60 paper-edge"
-        >
-          <div className="absolute top-3 right-3 w-16 h-16 rounded-full border-2 border-rose-400/60 flex items-center justify-center text-[9px] text-rose-500 font-bold tracking-widest rotate-12 stamp-pop">
-            <span className="text-center leading-tight">
-              OFFICIAL
-              <br />
-              BOND
+      {/* 左上返回 */}
+      <button
+        onClick={onBack}
+        className="absolute top-4 left-4 z-50 w-10 h-10 flex items-center justify-center rounded-full bg-white/60 backdrop-blur-md border border-white/40 shadow-sm active:scale-90 transition-transform"
+      >
+        <ArrowLeft size={20} className="text-slate-800" />
+      </button>
+
+      {/* 实体票根卡片 */}
+      <motion.div
+        initial={{ scale: 0.8, opacity: 0, rotate: -5 }}
+        animate={{ scale: 1, opacity: 1, rotate: 0 }}
+        transition={{ type: 'spring', damping: 15 }}
+        className="relative z-10"
+      >
+        {/* 底层叠放效果 */}
+        <div className="absolute inset-0 bg-white/40 rounded-3xl rotate-3 -z-10 translate-x-2 translate-y-2 blur-[2px]" />
+
+        {/* 主卡片 */}
+        <div className="w-[320px] bg-[#FFFDF9] rounded-2xl shadow-2xl flex flex-col relative overflow-hidden paper-edge">
+          {/* 侧边羁绊信息 */}
+          <div className="absolute left-3 top-12 [writing-mode:vertical-lr] flex items-center gap-2">
+            <span className="text-[9px] font-bold text-slate-400 tracking-[0.2em] uppercase">
+              Bond Collection
             </span>
+            <div className="w-[1px] h-8 bg-slate-200" />
+            <span className="text-[10px] font-mono text-slate-500">04 / 03</span>
           </div>
 
-          <p className="text-[10px] font-bold text-amber-600 tracking-[0.3em] mb-2">
-            TICKET · NO.0128
-          </p>
-          <h2 className="text-2xl font-bold text-amber-900 mb-4 font-serif italic">
-            一局真心话
-            <br />
-            一次更靠近
-          </h2>
-
-          <div className="border-t border-dashed border-amber-300/60 pt-4 space-y-2">
-            <div className="flex justify-between text-[10px] text-amber-800">
-              <span className="opacity-60">参与者</span>
-              <span className="font-bold">陆沉 & 你</span>
-            </div>
-            <div className="flex justify-between text-[10px] text-amber-800">
-              <span className="opacity-60">今日关键词</span>
-              <span className="font-bold">「藏不住的温度」</span>
-            </div>
-            <div className="flex justify-between text-[10px] text-amber-800">
-              <span className="opacity-60">羁绊增幅</span>
-              <span className="font-bold text-rose-500">+12</span>
+          {/* 顶部插画区 */}
+          <div className="p-4 pl-12">
+            <div className="aspect-[4/3] rounded-xl overflow-hidden relative group">
+              <img
+                src="https://picsum.photos/seed/romantic/600/450"
+                className="w-full h-full object-cover grayscale-[0.2] sepia-[0.1]"
+                referrerPolicy="no-referrer"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
+              {/* 装饰邮戳 */}
+              <div className="absolute -bottom-4 -left-4 w-16 h-16 border-2 border-rose-200/40 rounded-full flex items-center justify-center rotate-12">
+                <div className="w-12 h-12 border border-rose-200/30 rounded-full flex items-center justify-center">
+                  <span className="text-[8px] text-rose-300 font-bold">NICE DAY</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="mt-5 p-3 bg-white/60 rounded-xl border border-amber-100">
-            <p className="text-[11px] text-amber-900 leading-relaxed italic">
-              "今天的你笑的时候，眼里有我没见过的光。"
-            </p>
+          {/* 撕裂边缘模拟 */}
+          <div className="px-6 flex items-center gap-1">
+            <div className="flex-1 h-[1px] border-b border-dashed border-slate-200" />
+            <div className="w-2 h-2 rounded-full bg-rose-50 -ml-1" />
+            <div className="w-2 h-2 rounded-full bg-rose-50 -mr-1" />
+            <div className="flex-1 h-[1px] border-b border-dashed border-slate-200" />
           </div>
-        </motion.div>
-      </div>
 
-      <div className="px-4 pb-6 pt-3 space-y-2">
-        <button
+          {/* 心动语录 */}
+          <div className="px-8 py-6 text-center">
+            <div className="relative inline-block">
+              <span className="absolute -top-4 -left-4 text-3xl text-rose-100 font-serif">"</span>
+              <p className="text-slate-700 font-serif italic text-base leading-relaxed px-2">
+                原来他也会因为我没回消息而胡思乱想...
+              </p>
+              <span className="absolute -bottom-4 -right-4 text-3xl text-rose-100 font-serif">"</span>
+            </div>
+          </div>
+
+          {/* 对话快照 */}
+          <div className="mx-6 mb-6 p-4 bg-slate-50/50 rounded-xl border border-slate-100/50">
+            <div className="flex flex-col gap-3">
+              <div className="flex items-start gap-2">
+                <div className="w-4 h-4 rounded-full bg-rose-200 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-[10px] text-slate-400 mb-0.5 uppercase tracking-tighter">
+                    Question
+                  </p>
+                  <p className="text-[11px] text-slate-600 font-medium">
+                    你最近一次感到心动是什么时候？
+                  </p>
+                </div>
+              </div>
+              <div className="w-full h-[1px] bg-slate-100" />
+              <div className="flex items-start gap-2">
+                <div className="w-4 h-4 rounded-full bg-purple-200 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-[10px] text-slate-400 mb-0.5 uppercase tracking-tighter">
+                    Answer
+                  </p>
+                  <p className="text-[11px] text-slate-600 font-medium italic">
+                    "就在刚才，看你认真摇骰子的时候。"
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 底部条形码与邮戳 */}
+          <div className="px-6 pb-8 flex items-end justify-between relative">
+            <div className="flex flex-col gap-1">
+              <div className="flex gap-0.5 h-6 items-end">
+                {[2, 1, 3, 1, 4, 2, 1, 3, 2, 1, 4].map((h, i) => (
+                  <div key={i} className="w-[1px] bg-slate-300" style={{ height: `${h * 4}px` }} />
+                ))}
+              </div>
+              <span className="text-[8px] font-mono text-slate-400 tracking-widest">
+                .1263 056 86 [0171]
+              </span>
+            </div>
+
+            <div className="text-right">
+              <p className="text-[14px] font-serif text-slate-300 italic">1.0 - 1.6</p>
+            </div>
+
+            {/* 情感邮戳 */}
+            <motion.div
+              initial={{ scale: 3, opacity: 0, rotate: -45 }}
+              animate={{ scale: 1, opacity: 0.6, rotate: -20 }}
+              transition={{ delay: 0.5, duration: 0.6 }}
+              className="absolute right-4 bottom-4 w-20 h-20 border-4 border-rose-400/40 rounded-full flex items-center justify-center pointer-events-none animate-stamp-pop"
+            >
+              <div className="w-16 h-16 border border-rose-400/30 rounded-full flex items-center justify-center flex-col">
+                <span className="text-[10px] text-rose-500 font-black tracking-widest uppercase">
+                  Collected
+                </span>
+                <span className="text-[8px] text-rose-400 font-bold">珍藏</span>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      </motion.div>
+
+      {/* 外部操作按钮 */}
+      <div className="mt-12 flex flex-col gap-4 w-full px-12 z-20">
+        <motion.button
+          whileHover={{ scale: 1.02 }}
+          whileTap={{ scale: 0.98 }}
           onClick={onTakeToChat}
-          className="w-full py-3.5 bg-gradient-to-r from-amber-400 to-rose-400 text-white text-sm font-bold rounded-full shadow-lg shadow-amber-200/60 active:scale-95 transition-transform flex items-center justify-center gap-2"
+          className="w-full h-14 bg-[#FF69B4] text-white font-bold rounded-full shadow-xl shadow-rose-200 flex items-center justify-center gap-2"
         >
-          <Send size={14} />
+          <MessageCircle size={20} />
           带去聊天
-        </button>
-        <button
+        </motion.button>
+
+        <motion.button
+          whileHover={{ scale: 1.02 }}
+          whileTap={{ scale: 0.98 }}
           onClick={onReplay}
-          className="w-full py-3 bg-white/80 border border-amber-200 text-amber-800 text-xs font-bold rounded-full active:scale-95 transition-transform"
+          className="w-full h-14 bg-white/60 backdrop-blur-xl text-slate-600 font-bold rounded-full border border-white/60 shadow-lg flex items-center justify-center gap-2"
         >
-          再来一局
-        </button>
+          <Plus size={20} />
+          再玩一次
+        </motion.button>
       </div>
     </motion.div>
   );
