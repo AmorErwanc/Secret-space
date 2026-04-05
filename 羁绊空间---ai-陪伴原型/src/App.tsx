@@ -91,12 +91,17 @@ export default function App() {
   const [showDropsPanel, setShowDropsPanel] = useState(false);
   const [showCluesDrawer, setShowCluesDrawer] = useState(false);
 
-  // 约会选项
-  const [dateOption, setDateOption] = useState<'blind' | 'custom'>('blind');
+  // 约会选项（v1.1 双向邀请：ta_led = 由 Ta 主导 / user_led = 我来决定）
+  const [dateOption, setDateOption] = useState<'ta_led' | 'user_led'>('ta_led');
   const [selectedPlace, setSelectedPlace] = useState('海边散步');
   const [selectedWeather, setSelectedWeather] = useState('落日黄昏');
   const [selectedAtmosphere, setSelectedAtmosphere] = useState('心跳加速');
   const [selectedScene, setSelectedScene] = useState('初次约会');
+  // v1.1 自定义输入：和预设互斥，非空则覆盖预设
+  const [customPlace, setCustomPlace] = useState('');
+  const [customWeather, setCustomWeather] = useState('');
+  const [customAtmosphere, setCustomAtmosphere] = useState('');
+  const [customScene, setCustomScene] = useState('');
   const [isPureMode, setIsPureMode] = useState(false);
 
   // 游戏
@@ -604,9 +609,28 @@ export default function App() {
               setSelectedAtmosphere={setSelectedAtmosphere}
               selectedScene={selectedScene}
               setSelectedScene={setSelectedScene}
+              customPlace={customPlace}
+              setCustomPlace={setCustomPlace}
+              customWeather={customWeather}
+              setCustomWeather={setCustomWeather}
+              customAtmosphere={customAtmosphere}
+              setCustomAtmosphere={setCustomAtmosphere}
+              customScene={customScene}
+              setCustomScene={setCustomScene}
               onConfirm={() => {
                 setShowDateSheet(false);
-                startJob('date', { place: selectedPlace, weather: selectedWeather });
+                // v1.1：由 Ta 主导时不传参数（后端读上下文记忆），我来决定时传最终值（自定义优先）
+                if (dateOption === 'ta_led') {
+                  startJob('date', { mode: 'ta_led' });
+                } else {
+                  startJob('date', {
+                    mode: 'user_led',
+                    place: customPlace || selectedPlace,
+                    weather: customWeather || selectedWeather,
+                    atmosphere: customAtmosphere || selectedAtmosphere,
+                    scene: customScene || selectedScene,
+                  });
+                }
               }}
               onClose={() => setShowDateSheet(false)}
             />
@@ -1231,8 +1255,24 @@ function MomentView({ onBack, onOpenTracking }: { onBack: () => void; onOpenTrac
 }
 
 // ============================================================
-// DateResultView — 约会 AVG 阅读结果
+// DateResultView — 约会 AVG · v1.1 乙游对话体
+// ------------------------------------------------------------
+// 流程（对齐 PRD 3.6.2）：
+//  Step 1 · 初始态 → 全屏背景图 + 顶部控件 + 首次引导「轻点屏幕继续」
+//  Step 2 · 点击推进预设剧情（由后端一次性返回 {scenes: [{type, text}]} 结构，本期 mock）
+//  Step 3 · 预设放完 → 底部弹出自由交互输入框
+//  Step 4 · 10 轮自由交互（1 轮 = 一问一答，模型每轮只返回一次，前端可切多段气泡）
+//  Step 5 · 10 轮后底部软引导条：带去聊天（免费回主聊）/ 结束约会
+//
+// 视觉区分（不可偏移）：
+//  - 旁白：屏幕中下偏上，淡金细衬线 + 0.4 透明阴影，无头像、无边框
+//  - 角色气泡：屏幕底部，玻璃拟态 + 头像 + 「陆沉：」前缀，白字 sans-serif
 // ============================================================
+type TimelineItem =
+  | { type: 'narration'; text: string }
+  | { type: 'dialogue_ta'; text: string }
+  | { type: 'dialogue_user'; text: string };
+
 interface DateResultViewProps {
   place: string;
   weather: string;
@@ -1256,16 +1296,91 @@ function DateResultView({
   onTakeToChat,
   showToast,
 }: DateResultViewProps) {
+  // ----- 本期：后端一次性返回的预设剧情（mock） -----
+  // 生产侧 = 后端 LLM 调用一次，返回 {scenes: TimelineItem[]}
+  const scriptedScenes = useMemo<TimelineItem[]>(
+    () => [
+      { type: 'narration', text: `${weather}的${place}，空气里还残留着淡淡的雨后清香。路灯在水洼里碎成一片金色。` },
+      { type: 'narration', text: '你远远地看见那个熟悉的身影从阴影里走出来。他今天穿了一件深灰色的风衣，领口微微竖起。' },
+      { type: 'dialogue_ta', text: '抱歉，让你久等了。路上看到一样你会喜欢的东西，就耽搁了一会儿。' },
+      { type: 'narration', text: '他递过来一个精致的小纸袋，里面散发着淡淡的哈密瓜清香。你抬起头，正好撞进他那双温柔得近乎溺人的眼眸里。' },
+      { type: 'dialogue_ta', text: '走吧，晚风有些凉。前面那家店我定了靠窗的位置。' },
+      { type: 'narration', text: '他很自然地空出靠马路的那一侧，把你护在里面。这个细节小得像没有发生过，却又确确实实被你看见了。' },
+    ],
+    [place, weather]
+  );
+
+  // 角色自由回复池（原型阶段 mock，生产为 LLM 每轮返回一次）
+  const taReplyPool = useMemo(
+    () => [
+      '嗯，我在听。你继续说。',
+      '说来有点不好意思，我刚才一直在想你会怎么回应这句话。',
+      '你今天的眼神和平时不太一样，是因为这里吗？',
+      '那就把这一秒记下来吧，下次想不起今天的时候就翻出来。',
+      '别动，让我再看你一会。',
+      '你先选，我都可以。',
+      '其实我准备这次见面准备了很久，比你想的久。',
+      '这句话我会记住很久。',
+      '不用想太多，只是我，不会走的。',
+      '那我们下一次，还来这里好不好。',
+    ],
+    []
+  );
+
+  const [timeline, setTimeline] = useState<TimelineItem[]>([]);
+  const [cursor, setCursor] = useState(-1); // -1 = 初始空屏，0 开始第一条
+  const [phase, setPhase] = useState<'scripted' | 'free' | 'wrap_up'>('scripted');
+  const [freeRoundCount, setFreeRoundCount] = useState(0);
+  const [userInput, setUserInput] = useState('');
+  const [showGuide, setShowGuide] = useState(true);
+  const [showHistory, setShowHistory] = useState(false);
+
+  // 首次进入：timeline 为空，第一次点击才 push 第 0 条
+  function advanceScripted() {
+    if (showGuide) setShowGuide(false);
+    const nextCursor = cursor + 1;
+    if (nextCursor < scriptedScenes.length) {
+      setTimeline((prev) => [...prev, scriptedScenes[nextCursor]]);
+      setCursor(nextCursor);
+    } else if (nextCursor === scriptedScenes.length) {
+      // 预设放完，进入自由交互
+      setPhase('free');
+      setCursor(nextCursor);
+    }
+  }
+
+  function sendFreeMessage() {
+    const trimmed = userInput.trim();
+    if (!trimmed) return;
+    const nextRound = freeRoundCount + 1;
+    // mock：模型只返回一次，前端可切多段显示（本期直接单条）
+    const taReply = taReplyPool[nextRound % taReplyPool.length];
+    setTimeline((prev) => [
+      ...prev,
+      { type: 'dialogue_user', text: trimmed },
+      { type: 'dialogue_ta', text: taReply },
+    ]);
+    setUserInput('');
+    setFreeRoundCount(nextRound);
+    if (nextRound >= 10) setPhase('wrap_up');
+  }
+
+  // 当前显示项（最新一条）
+  const currentItem = timeline[timeline.length - 1];
+
   return (
     <motion.div
       key="date_result"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="relative w-full h-full flex-1 overflow-hidden bg-white"
+      className="relative w-full h-full flex-1 overflow-hidden bg-black"
+      onClick={() => {
+        // 整屏点击推进，但不能点到输入框/按钮时也推
+        if (phase === 'scripted') advanceScripted();
+      }}
     >
-      {/* AVG 互动轻小说页面 */}
-      {/* Z-index 1: 底层全局场景图 */}
+      {/* 底层背景立绘（占位，用现有代码中的 picsum seed，后期模型生成角色形象图） */}
       <div className="absolute inset-0 z-0 overflow-hidden">
         <motion.img
           src="https://picsum.photos/seed/date_scene/1080/1920"
@@ -1274,204 +1389,286 @@ function DateResultView({
           className="w-full h-full object-cover"
           referrerPolicy="no-referrer"
         />
+        {/* 底部深色渐变，让对话气泡可读 */}
+        <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/10 to-black/70 pointer-events-none" />
       </div>
 
-      {/* Z-index 2: 中层渐变遮罩 */}
-      <motion.div
-        animate={{ opacity: isPureMode ? 0 : 1 }}
-        transition={{ duration: 0.5 }}
-        className="absolute inset-0 z-[1] bg-gradient-to-b from-white/0 via-white/80 to-white pointer-events-none"
-      />
-
-      {/* Z-index 3: 内容滚动层 */}
-      <div
-        className={`relative z-10 w-full h-full pt-[40vh] overflow-y-auto no-scrollbar transition-opacity duration-500 ${
-          isPureMode ? 'opacity-0 pointer-events-none' : 'opacity-100'
-        }`}
-      >
-        <div className="px-6 pb-40 space-y-8">
-          {/* 基础信息 */}
-          <div className="flex flex-wrap gap-2">
-            <span className="px-3 py-1 bg-white/40 backdrop-blur-md border border-white/40 rounded-full text-[10px] text-slate-600 font-medium">
-              📍 {place}
-            </span>
-            <span className="px-3 py-1 bg-white/40 backdrop-blur-md border border-white/40 rounded-full text-[10px] text-slate-600 font-medium">
-              ☁️ {weather}
-            </span>
-            <span className="px-3 py-1 bg-white/40 backdrop-blur-md border border-white/40 rounded-full text-[10px] text-slate-600 font-medium">
-              ✨ {atmosphere}
-            </span>
-            <span className="px-3 py-1 bg-white/40 backdrop-blur-md border border-white/40 rounded-full text-[10px] text-slate-600 font-medium">
-              🎭 {scene}
-            </span>
-          </div>
-
-          {/* 剧情流排版 A（旁白块） */}
-          <div className="relative pl-4 border-l border-purple-200/50">
-            <p className="text-slate-600 text-sm leading-loose tracking-wide">
-              晚风裹挟着海浪的咸湿气息吹过，路灯的光晕在微雨中被拉得很长。
-              你站在约定的地点，远远地看见那个熟悉的身影正从阴影中走来。
-              他今天穿了一件深灰色的风衣，领口微微竖起，显得比平时更加沉稳。
-            </p>
-          </div>
-
-          {/* 剧情流排版 B（对话卡片） */}
-          <div className="space-y-6">
-            <motion.div
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              className="bg-white/60 backdrop-blur-lg border border-white/40 rounded-2xl p-4 shadow-sm max-w-[85%]"
+      {/* 顶部控件栏 */}
+      {!isPureMode && (
+        <div className="absolute top-0 left-0 right-0 z-40 pointer-events-none">
+          <div className="flex justify-between items-start p-4 pt-6">
+            {/* 左上：返回 */}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onBack();
+              }}
+              className="pointer-events-auto w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/30 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
             >
-              <div className="flex items-center gap-3 mb-2">
-                <img
-                  src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&h=100&fit=crop"
-                  className="w-8 h-8 rounded-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-                <span className="text-xs font-bold text-slate-800">陆沉</span>
-                <div className="flex gap-0.5 items-center">
-                  {[1, 2, 3].map((i) => (
-                    <motion.div
-                      key={i}
-                      animate={{ height: [4, 10, 4] }}
-                      transition={{ duration: 0.5, repeat: Infinity, delay: i * 0.1 }}
-                      className="w-0.5 bg-purple-400 rounded-full"
-                    />
-                  ))}
-                </div>
-              </div>
-              <p className="text-sm text-slate-700 leading-relaxed">
-                "抱歉，让你久等了。刚才在路上看到这个，觉得你会喜欢，就耽搁了一会儿。"
-              </p>
-            </motion.div>
+              <ArrowLeft size={20} className="text-white" />
+            </button>
 
-            <div className="relative pl-4 border-l border-purple-200/50">
-              <p className="text-slate-600 text-sm leading-loose tracking-wide">
-                他递过来一个精致的小纸袋，里面散发着淡淡的哈密瓜清香。
-                你抬起头，正好撞进他那双温柔得近乎溺人的眼眸里。
+            {/* 中：场景标题 · 羽毛装饰 */}
+            <div className="pointer-events-none flex-1 text-center px-4">
+              <p className="text-[11px] text-white/70 tracking-[0.2em]">◦ {scene} ◦</p>
+              <p className="text-xs text-white/90 font-serif italic mt-0.5">
+                {place} · {atmosphere}
               </p>
             </div>
 
-            <motion.div
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.5 }}
-              className="bg-white/60 backdrop-blur-lg border border-white/40 rounded-2xl p-4 shadow-sm max-w-[85%]"
-            >
-              <div className="flex items-center gap-3 mb-2">
-                <img
-                  src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&h=100&fit=crop"
-                  className="w-8 h-8 rounded-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-                <span className="text-xs font-bold text-slate-800">陆沉</span>
-                <Volume2 size={12} className="text-purple-400" />
-              </div>
-              <p className="text-sm text-slate-700 leading-relaxed">
-                "走吧，晚风有些凉，我们去前面那家店坐坐？"
-              </p>
-            </motion.div>
-          </div>
-
-          {/* 底部指引 */}
-          <div className="flex flex-col items-center gap-2 py-8">
-            <motion.div
-              animate={{ y: [0, 5, 0] }}
-              transition={{ duration: 1.5, repeat: Infinity }}
-              className="text-purple-300"
-            >
-              ▼
-            </motion.div>
-            <span className="text-[10px] text-slate-400 tracking-widest">点击继续阅读</span>
-          </div>
-
-          {/* 短对话互动区 */}
-          <div className="pt-8 border-t border-slate-100 space-y-4">
-            <div className="flex justify-between items-center">
-              <span className="text-[10px] text-slate-400 font-bold tracking-wider">
-                剩余互动回合 10/10
-              </span>
-              <Sparkles size={14} className="text-purple-300" />
-            </div>
-            <div className="bg-slate-50 rounded-2xl p-3 flex items-center gap-3 border border-slate-100">
-              <input
-                type="text"
-                placeholder="输入你的回应..."
-                className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-300"
-              />
-              <button className="w-8 h-8 rounded-full bg-purple-400 text-white flex items-center justify-center active:scale-90 transition-transform">
-                <Send size={14} />
+            {/* 右上：时钟（历史记录）+ 纯净模式眼睛 */}
+            <div className="pointer-events-auto flex gap-2">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowHistory(true);
+                }}
+                className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/30 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
+              >
+                <Clock size={18} className="text-white" />
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsPureMode(true);
+                }}
+                className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/30 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
+              >
+                <Eye size={18} className="text-white" />
               </button>
             </div>
           </div>
+        </div>
+      )}
 
-          {/* 带去聊天按钮 */}
-          <div className="pt-6">
+      {/* 内容层（当前显示一条 timeline item） */}
+      {!isPureMode && currentItem && (
+        <div className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-end pb-36 px-6">
+          <AnimatePresence mode="wait">
+            {currentItem.type === 'narration' && (
+              <motion.p
+                key={`narr-${timeline.length}`}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.5 }}
+                className="text-center font-serif italic text-[15px] leading-loose tracking-wide mb-6"
+                style={{
+                  color: '#F5E6B8',
+                  textShadow: '0 2px 8px rgba(0,0,0,0.4)',
+                }}
+              >
+                ✦ {currentItem.text} ✦
+              </motion.p>
+            )}
+            {currentItem.type === 'dialogue_ta' && (
+              <motion.div
+                key={`ta-${timeline.length}`}
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.4 }}
+                className="bg-white/15 backdrop-blur-xl border border-white/25 rounded-2xl p-4 shadow-2xl max-w-[92%]"
+              >
+                <div className="flex items-center gap-2 mb-2">
+                  <img
+                    src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&h=100&fit=crop"
+                    className="w-7 h-7 rounded-full object-cover border border-white/40"
+                    referrerPolicy="no-referrer"
+                  />
+                  <span className="text-xs font-bold text-white">陆沉</span>
+                </div>
+                <p className="text-sm text-white leading-relaxed">{currentItem.text}</p>
+              </motion.div>
+            )}
+            {currentItem.type === 'dialogue_user' && (
+              <motion.div
+                key={`user-${timeline.length}`}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.4 }}
+                className="self-end bg-pink-400/80 backdrop-blur-xl border border-pink-300/40 rounded-2xl p-3 shadow-xl max-w-[85%]"
+              >
+                <p className="text-sm text-white leading-relaxed">{currentItem.text}</p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
+
+      {/* 初次进入引导层（一次性） */}
+      {showGuide && phase === 'scripted' && timeline.length === 0 && !isPureMode && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="absolute inset-0 z-20 pointer-events-none flex flex-col items-center justify-center"
+        >
+          <motion.div
+            animate={{ y: [0, 12, 0] }}
+            transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+            className="w-14 h-14 rounded-full bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center mb-4 shadow-2xl"
+          >
+            <span className="text-2xl">👆</span>
+          </motion.div>
+          <p className="text-white/90 text-sm tracking-widest font-serif italic drop-shadow-lg">
+            轻点屏幕 · 继续
+          </p>
+        </motion.div>
+      )}
+
+      {/* 底部控件（自由交互输入 / 软引导） */}
+      {!isPureMode && phase === 'free' && (
+        <div
+          className="absolute bottom-0 left-0 right-0 z-30 px-4 pb-6 pt-4 bg-gradient-to-t from-black/70 to-transparent"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex justify-between items-center mb-2 px-1">
+            <span className="text-[10px] text-white/60 tracking-wider">
+              剩余 {10 - freeRoundCount} / 10 轮
+            </span>
+            <Sparkles size={12} className="text-white/60" />
+          </div>
+          <div className="bg-white/15 backdrop-blur-xl border border-white/25 rounded-full p-1.5 pl-4 flex items-center gap-2">
+            <input
+              type="text"
+              value={userInput}
+              onChange={(e) => setUserInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && sendFreeMessage()}
+              placeholder="对他说点什么…"
+              className="flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/40"
+            />
             <button
-              onClick={onTakeToChat}
-              className="w-full py-3.5 bg-gradient-to-r from-purple-400 to-pink-400 text-white text-sm font-bold rounded-full shadow-lg shadow-purple-200/60 active:scale-95 transition-transform flex items-center justify-center gap-2"
+              onClick={sendFreeMessage}
+              className="w-9 h-9 rounded-full bg-gradient-to-r from-pink-400 to-rose-400 text-white flex items-center justify-center active:scale-90 transition-transform shadow-lg"
             >
               <Send size={14} />
-              带去聊天
             </button>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Z-index 4: 顶层控件层 */}
-      <div className="absolute inset-0 z-[50] pointer-events-none">
-        {/* 正常模式按钮 */}
-        {!isPureMode && (
-          <div className="absolute inset-0 pointer-events-none">
-            <div className="absolute top-4 left-4 z-50 pointer-events-auto">
-              <button
-                onClick={onBack}
-                className="w-10 h-10 rounded-full bg-white/60 backdrop-blur-md border border-white/40 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
-              >
-                <ArrowLeft size={20} className="text-slate-800" />
-              </button>
-            </div>
-            <div className="absolute top-4 right-4 z-50 pointer-events-auto">
-              <button
-                onClick={() => setIsPureMode(true)}
-                className="w-10 h-10 rounded-full bg-white/60 backdrop-blur-md border border-white/40 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
-              >
-                <Eye size={20} className="text-slate-800" />
-              </button>
-            </div>
+      {/* 10 轮结束：软引导条（非强制） */}
+      {!isPureMode && phase === 'wrap_up' && (
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-0 left-0 right-0 z-30 px-4 pb-6 pt-4 bg-gradient-to-t from-black/80 to-transparent"
+        >
+          <p className="text-white/80 text-[12px] text-center mb-3 font-serif italic">
+            他似乎有点想在主聊天继续…
+          </p>
+          <div className="flex gap-2">
+            <button
+              onClick={onBack}
+              className="flex-1 py-3 bg-white/15 backdrop-blur-md border border-white/25 text-white text-xs font-bold rounded-full active:scale-95 transition-transform"
+            >
+              结束约会
+            </button>
+            <button
+              onClick={onTakeToChat}
+              className="flex-1 py-3 bg-gradient-to-r from-pink-400 to-rose-400 text-white text-xs font-bold rounded-full shadow-lg active:scale-95 transition-transform flex items-center justify-center gap-1"
+            >
+              <Send size={12} />
+              带去聊天（免费）
+            </button>
           </div>
-        )}
+        </motion.div>
+      )}
 
-        {/* 纯净全景模式 */}
-        {isPureMode && (
+      {/* 历史记录面板（时钟 icon 打开） */}
+      <AnimatePresence>
+        {showHistory && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setIsPureMode(false)}
-            className="absolute inset-0 pointer-events-auto flex flex-col justify-between p-8"
+            onClick={() => setShowHistory(false)}
+            className="absolute inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-end"
           >
-            <div />
-            <div className="flex flex-col items-center gap-12">
-              <div className="w-full flex justify-end">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    showToast('图片已保存至相册');
-                  }}
-                  className="px-6 py-3 bg-white/20 backdrop-blur-xl border border-white/30 rounded-full text-white text-sm font-bold flex items-center gap-2 active:scale-95 transition-transform"
-                >
-                  <Download size={18} />
-                  保存图片
-                </button>
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-h-[75%] bg-gradient-to-b from-slate-900 to-black rounded-t-3xl p-6 overflow-y-auto no-scrollbar border-t border-white/10"
+            >
+              <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-4" />
+              <div className="flex items-center gap-2 mb-4">
+                <Clock size={16} className="text-white/70" />
+                <h3 className="text-sm font-bold text-white">本场约会 · 全部记录</h3>
               </div>
-              <p className="text-white/60 text-xs tracking-widest animate-pulse text-center">
-                单击屏幕任意处恢复阅读
-              </p>
-            </div>
+              {timeline.length === 0 ? (
+                <p className="text-white/40 text-xs text-center py-8">还没有开始呢…</p>
+              ) : (
+                <div className="space-y-4">
+                  {timeline.map((item, idx) => (
+                    <div key={idx} className="flex gap-3 items-start">
+                      <div className="mt-0.5 w-6 flex-shrink-0 text-center">
+                        {item.type === 'narration' && <span className="text-amber-300/70 text-sm">✦</span>}
+                        {item.type === 'dialogue_ta' && <span className="text-pink-300/80 text-sm">♡</span>}
+                        {item.type === 'dialogue_user' && <span className="text-sky-300/80 text-sm">◉</span>}
+                      </div>
+                      <div className="flex-1">
+                        {item.type === 'narration' && (
+                          <p className="text-[12px] font-serif italic leading-relaxed" style={{ color: '#F5E6B8' }}>
+                            {item.text}
+                          </p>
+                        )}
+                        {item.type === 'dialogue_ta' && (
+                          <p className="text-[12px] text-white/90 leading-relaxed">
+                            <span className="text-pink-300 font-bold">陆沉：</span>
+                            {item.text}
+                          </p>
+                        )}
+                        {item.type === 'dialogue_user' && (
+                          <p className="text-[12px] text-white/80 leading-relaxed">
+                            <span className="text-sky-300 font-bold">我：</span>
+                            {item.text}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </motion.div>
           </motion.div>
         )}
-      </div>
+      </AnimatePresence>
+
+      {/* 纯净全景模式（保留，点屏幕恢复） */}
+      {isPureMode && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={() => setIsPureMode(false)}
+          className="absolute inset-0 z-50 flex flex-col justify-between p-8"
+        >
+          <div />
+          <div className="flex flex-col items-center gap-12">
+            <div className="w-full flex justify-end">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  showToast('图片已保存至相册');
+                }}
+                className="px-6 py-3 bg-white/20 backdrop-blur-xl border border-white/30 rounded-full text-white text-sm font-bold flex items-center gap-2 active:scale-95 transition-transform"
+              >
+                <Download size={18} />
+                保存图片
+              </button>
+            </div>
+            <p className="text-white/60 text-xs tracking-widest animate-pulse text-center">
+              单击屏幕任意处恢复阅读
+            </p>
+          </div>
+        </motion.div>
+      )}
     </motion.div>
   );
 }
@@ -2235,12 +2432,18 @@ function GenerationLoadingView({ job, onExit }: { job: Job; onExit: () => void }
       exit={{ opacity: 0 }}
       className={`absolute inset-0 z-[300] flex flex-col items-center justify-center bg-gradient-to-br ${themeBg[cfg.theme]} backdrop-blur-xl`}
     >
-      <button
-        onClick={onExit}
-        className="absolute top-14 right-4 w-10 h-10 flex items-center justify-center rounded-full bg-white/60 backdrop-blur-sm active:scale-90 transition-transform"
-      >
-        <X size={18} className="text-slate-700" />
-      </button>
+      {/* × 按钮 + 旁边小字（exit_hint）防止用户误以为点 × 就是取消 */}
+      <div className="absolute top-14 right-4 flex items-center gap-2">
+        <span className="text-[10px] text-slate-700/70 tracking-wide bg-white/50 backdrop-blur-sm px-2 py-1 rounded-full">
+          {cfg.exit_hint}
+        </span>
+        <button
+          onClick={onExit}
+          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/60 backdrop-blur-sm active:scale-90 transition-transform"
+        >
+          <X size={18} className="text-slate-700" />
+        </button>
+      </div>
 
       {/* 脉冲光点 */}
       <motion.div
@@ -2279,7 +2482,18 @@ function GenerationLoadingView({ job, onExit }: { job: Job; onExit: () => void }
         />
       </div>
 
-      <p className="absolute bottom-10 text-[10px] text-slate-600/70 tracking-wider">
+      {/* 守到底奖励暗示：比 bottom_hint 更显眼的一行浮动小贴士 */}
+      <motion.div
+        animate={{ opacity: [0.5, 1, 0.5] }}
+        transition={{ duration: 2.4, repeat: Infinity }}
+        className="mt-6 px-4 py-1.5 rounded-full bg-white/40 backdrop-blur-sm"
+      >
+        <p className="text-[11px] text-slate-800 font-medium tracking-wide">
+          ✨ {cfg.stay_reward_hint}
+        </p>
+      </motion.div>
+
+      <p className="absolute bottom-10 text-[10px] text-slate-600/70 tracking-wider px-8 text-center">
         {cfg.bottom_hint}
       </p>
     </motion.div>
@@ -2351,8 +2565,8 @@ function PurchaseSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose:
 // DateSheet
 // ============================================================
 interface DateSheetProps {
-  dateOption: 'blind' | 'custom';
-  setDateOption: (o: 'blind' | 'custom') => void;
+  dateOption: 'ta_led' | 'user_led';
+  setDateOption: (o: 'ta_led' | 'user_led') => void;
   selectedPlace: string;
   setSelectedPlace: (s: string) => void;
   selectedWeather: string;
@@ -2361,10 +2575,22 @@ interface DateSheetProps {
   setSelectedAtmosphere: (s: string) => void;
   selectedScene: string;
   setSelectedScene: (s: string) => void;
+  customPlace: string;
+  setCustomPlace: (s: string) => void;
+  customWeather: string;
+  setCustomWeather: (s: string) => void;
+  customAtmosphere: string;
+  setCustomAtmosphere: (s: string) => void;
+  customScene: string;
+  setCustomScene: (s: string) => void;
   onConfirm: () => void;
   onClose: () => void;
 }
 
+// v1.1 DateSheet · 双向邀请
+// 顶部 Tab：由 Ta 主导 / 我来决定
+// - 由 Ta 主导：宣传语 + CTA "交给他"，不展示参数（后端读上下文记忆生成）
+// - 我来决定：4 组参数，每组「预设一行 + 自定义一行」互斥（填了自定义则预设反选）
 function DateSheet({
   dateOption,
   setDateOption,
@@ -2376,6 +2602,14 @@ function DateSheet({
   setSelectedAtmosphere,
   selectedScene,
   setSelectedScene,
+  customPlace,
+  setCustomPlace,
+  customWeather,
+  setCustomWeather,
+  customAtmosphere,
+  setCustomAtmosphere,
+  customScene,
+  setCustomScene,
   onConfirm,
   onClose,
 }: DateSheetProps) {
@@ -2384,36 +2618,62 @@ function DateSheet({
   const atmospheres = ['心跳加速', '轻松惬意', '暗流涌动', '温柔缱绻'];
   const scenes = ['初次约会', '纪念日', '重逢', '秘密约会'];
 
-  const OptionRow = ({
+  // 参数组：预设一行 + 自定义一行，互斥
+  const OptionGroup = ({
     label,
     items,
-    value,
-    onChange,
+    preset,
+    setPreset,
+    custom,
+    setCustom,
+    placeholder,
   }: {
     label: string;
     items: string[];
-    value: string;
-    onChange: (s: string) => void;
-  }) => (
-    <div>
-      <p className="text-[10px] font-bold text-orange-900/60 tracking-widest mb-2">{label}</p>
-      <div className="flex flex-wrap gap-2">
-        {items.map((it) => (
-          <button
-            key={it}
-            onClick={() => onChange(it)}
-            className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all ${
-              value === it
-                ? 'bg-orange-400 text-white border-orange-400 shadow-sm'
-                : 'bg-white text-orange-900/70 border-orange-100'
-            }`}
-          >
-            {it}
-          </button>
-        ))}
+    preset: string;
+    setPreset: (s: string) => void;
+    custom: string;
+    setCustom: (s: string) => void;
+    placeholder: string;
+  }) => {
+    const hasCustom = custom.trim().length > 0;
+    return (
+      <div>
+        <p className="text-[10px] font-bold text-orange-900/60 tracking-widest mb-2">{label}</p>
+        {/* 第一行：预设 chips */}
+        <div className="flex flex-wrap gap-2 mb-2">
+          {items.map((it) => (
+            <button
+              key={it}
+              onClick={() => {
+                setPreset(it);
+                setCustom(''); // 互斥：选预设 → 清空自定义
+              }}
+              className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all ${
+                !hasCustom && preset === it
+                  ? 'bg-orange-400 text-white border-orange-400 shadow-sm'
+                  : 'bg-white text-orange-900/70 border-orange-100'
+              }`}
+            >
+              {it}
+            </button>
+          ))}
+        </div>
+        {/* 第二行：自定义输入 */}
+        <input
+          type="text"
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+          placeholder={placeholder}
+          className={`w-full px-3 py-2 rounded-full text-[11px] border transition-all ${
+            hasCustom
+              ? 'bg-orange-50 border-orange-300 text-orange-950 font-bold placeholder:text-orange-300'
+              : 'bg-white/60 border-dashed border-orange-200 text-orange-900/70 placeholder:text-orange-300'
+          }`}
+        />
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <motion.div
@@ -2432,43 +2692,107 @@ function DateSheet({
         className="w-full bg-gradient-to-b from-orange-50 to-rose-50 rounded-t-3xl p-6 pb-8 max-h-[85%] overflow-y-auto no-scrollbar"
       >
         <div className="w-10 h-1 bg-orange-200 rounded-full mx-auto mb-4" />
-        <h3 className="text-base font-bold text-orange-900 mb-1">今天想和陆沉去哪里？</h3>
-        <p className="text-[11px] text-orange-700/60 mb-5">选一个心动的组合，他会按你的想法赴约。</p>
 
-        <div className="flex gap-2 mb-5">
+        {/* 双向邀请 Tab */}
+        <div className="flex gap-2 mb-5 bg-white/50 p-1 rounded-full">
           <button
-            onClick={() => setDateOption('blind')}
-            className={`flex-1 py-2 rounded-full text-[11px] font-bold ${
-              dateOption === 'blind' ? 'bg-orange-400 text-white' : 'bg-white text-orange-700'
+            onClick={() => setDateOption('ta_led')}
+            className={`flex-1 py-2 rounded-full text-[11px] font-bold transition-all ${
+              dateOption === 'ta_led' ? 'bg-gradient-to-r from-rose-400 to-orange-400 text-white shadow-sm' : 'text-orange-700'
             }`}
           >
-            惊喜盲盒
+            由 Ta 主导
           </button>
           <button
-            onClick={() => setDateOption('custom')}
-            className={`flex-1 py-2 rounded-full text-[11px] font-bold ${
-              dateOption === 'custom' ? 'bg-orange-400 text-white' : 'bg-white text-orange-700'
+            onClick={() => setDateOption('user_led')}
+            className={`flex-1 py-2 rounded-full text-[11px] font-bold transition-all ${
+              dateOption === 'user_led' ? 'bg-gradient-to-r from-orange-400 to-rose-400 text-white shadow-sm' : 'text-orange-700'
             }`}
           >
-            自定义
+            我来决定
           </button>
         </div>
 
-        {dateOption === 'custom' && (
-          <div className="space-y-4 mb-5">
-            <OptionRow label="地点" items={places} value={selectedPlace} onChange={setSelectedPlace} />
-            <OptionRow label="天气" items={weathers} value={selectedWeather} onChange={setSelectedWeather} />
-            <OptionRow label="氛围" items={atmospheres} value={selectedAtmosphere} onChange={setSelectedAtmosphere} />
-            <OptionRow label="场景" items={scenes} value={selectedScene} onChange={setSelectedScene} />
-          </div>
-        )}
+        <AnimatePresence mode="wait">
+          {dateOption === 'ta_led' ? (
+            <motion.div
+              key="ta_led"
+              initial={{ opacity: 0, x: -12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 12 }}
+              className="mb-5"
+            >
+              <div className="bg-gradient-to-br from-rose-100 to-orange-100 rounded-3xl p-6 text-center relative overflow-hidden mb-3">
+                <Heart size={24} className="text-rose-400 mx-auto mb-3 drop-shadow" fill="currentColor" />
+                <h3 className="text-base font-bold text-rose-900 mb-2">今天他想带你去一个地方</h3>
+                <p className="text-[11px] text-rose-800/70 leading-relaxed">
+                  他会根据最近在想的事、你们之间的默契，挑一个合适的场景。
+                  <br />
+                  交给他就好。
+                </p>
+              </div>
+              <p className="text-[10px] text-orange-700/50 text-center">
+                他会自动读取最近的状态和记忆来准备这次约会
+              </p>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="user_led"
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              className="space-y-4 mb-5"
+            >
+              <div className="text-center mb-1">
+                <h3 className="text-sm font-bold text-orange-900 mb-1">你说去哪他都会跟着你</h3>
+                <p className="text-[10px] text-orange-700/60">预设和自定义二选一，填了自定义以自定义为准</p>
+              </div>
+              <OptionGroup
+                label="地点"
+                items={places}
+                preset={selectedPlace}
+                setPreset={setSelectedPlace}
+                custom={customPlace}
+                setCustom={setCustomPlace}
+                placeholder="或写一个只属于你们的地点…"
+              />
+              <OptionGroup
+                label="天气"
+                items={weathers}
+                preset={selectedWeather}
+                setPreset={setSelectedWeather}
+                custom={customWeather}
+                setCustom={setCustomWeather}
+                placeholder="或写一个你想要的天气…"
+              />
+              <OptionGroup
+                label="氛围"
+                items={atmospheres}
+                preset={selectedAtmosphere}
+                setPreset={setSelectedAtmosphere}
+                custom={customAtmosphere}
+                setCustom={setCustomAtmosphere}
+                placeholder="或写一个你想要的氛围…"
+              />
+              <OptionGroup
+                label="场景"
+                items={scenes}
+                preset={selectedScene}
+                setPreset={setSelectedScene}
+                custom={customScene}
+                setCustom={setCustomScene}
+                placeholder="或写一个只属于你们的场景…"
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <button
           onClick={onConfirm}
           className="w-full py-3.5 bg-gradient-to-r from-orange-400 to-rose-400 text-white text-sm font-bold rounded-full shadow-lg shadow-orange-200/60 active:scale-95 transition-transform flex items-center justify-center gap-2"
         >
           <Heart size={14} />
-          发送邀请
+          {dateOption === 'ta_led' ? '交给他' : '约他'}
         </button>
       </motion.div>
     </motion.div>
