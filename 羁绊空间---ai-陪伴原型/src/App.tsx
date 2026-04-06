@@ -2523,26 +2523,30 @@ function GameView({
     return pick.q;
   }
 
-  // 模拟角色回复（分段展现）
+  // 模拟角色回复（气泡内逐段替换展现，不堆叠）
   function showTaResponse(fullResponse: string, callback?: () => void) {
     const segs = fullResponse.split('\n').filter((s) => s.trim());
     setDisplaySegments([]);
     setIsWaitingTaReply(true);
-    // 随机 emoji 反应
     setTaReactionEmoji(reactionEmojis[Math.floor(Math.random() * reactionEmojis.length)]);
+    // 角色回答时隐藏牌组
+    setCardPosition('center');
 
-    // 模拟 1s 后开始逐段展现
     setTimeout(() => {
       setIsWaitingTaReply(false);
-      segs.forEach((seg, i) => {
-        setTimeout(() => {
-          setDisplaySegments((prev) => [...prev, seg]);
-          setCurrentDialogue(seg);
-          if (i === segs.length - 1 && callback) {
-            setTimeout(callback, 1500);
-          }
-        }, i * 1000);
-      });
+      let segIdx = 0;
+      function showNext() {
+        if (segIdx >= segs.length) {
+          if (callback) setTimeout(callback, 1500);
+          return;
+        }
+        // 替换当前显示段（不追加）
+        setDisplaySegments([segs[segIdx]]);
+        setCurrentDialogue(segs[segIdx]);
+        segIdx++;
+        setTimeout(showNext, 1200);
+      }
+      showNext();
     }, 1000);
   }
 
@@ -2762,21 +2766,32 @@ function GameView({
                 className="absolute top-28 z-20 bg-white/50 backdrop-blur-xl shadow-xl shadow-rose-100/30 rounded-2xl p-4 max-w-[80%] border border-white/60"
               >
                 {isWaitingTaReply ? (
-                  <div className="flex gap-0.5 items-center px-2">
+                  <div className="flex gap-0.5 items-center px-2 py-1">
                     {[1, 2, 3].map((i) => (
                       <motion.div key={i} animate={{ height: [4, 12, 4] }} transition={{ duration: 0.5, repeat: Infinity, delay: i * 0.1 }} className="w-0.5 bg-rose-400 rounded-full" />
                     ))}
                   </div>
-                ) : displaySegments.length > 0 ? (
-                  <div className="space-y-1">
-                    {displaySegments.map((seg, i) => (
-                      <motion.p key={i} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-slate-700 leading-relaxed font-medium">
-                        {seg}
-                      </motion.p>
-                    ))}
-                  </div>
                 ) : (
-                  <p className="text-sm text-slate-700 leading-relaxed font-medium">{currentDialogue}</p>
+                  <div className="flex items-start gap-2">
+                    <div className="flex-1">
+                      <AnimatePresence mode="wait">
+                        <motion.p
+                          key={displaySegments[0] || currentDialogue}
+                          initial={{ opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.3 }}
+                          className="text-sm text-slate-700 leading-relaxed font-medium"
+                        >
+                          {displaySegments[0] || currentDialogue}
+                        </motion.p>
+                      </AnimatePresence>
+                    </div>
+                    {/* 语音图标（TTS 占位） */}
+                    <button className="shrink-0 w-7 h-7 rounded-full bg-rose-100 flex items-center justify-center mt-0.5">
+                      <Volume2 size={12} className="text-rose-400" />
+                    </button>
+                  </div>
                 )}
                 <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-white/50 backdrop-blur-xl rotate-45 border-l border-t border-white/60" />
               </motion.div>
@@ -2787,7 +2802,7 @@ function GameView({
         {/* 中轴线 (牌组/抽牌区) */}
         <div className="h-40 relative flex items-center justify-center z-30">
           <AnimatePresence>
-            {gameState !== 'rolling' && !showGreeting && (
+            {gameState !== 'rolling' && !showGreeting && !(activeSpeaker === 'ta' && (isWaitingTaReply || displaySegments.length > 0)) && (
               <motion.div
                 initial={{ scale: 0, opacity: 0, y: 0 }}
                 animate={{
