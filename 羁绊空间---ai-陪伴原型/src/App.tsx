@@ -63,6 +63,12 @@ import {
   genId,
 } from './types';
 
+// 共度片刻对话条目类型（提升到模块顶层，App 和 DateResultView 共用）
+type TimelineItem =
+  | { type: 'narration'; text: string }
+  | { type: 'dialogue_ta'; text: string }
+  | { type: 'dialogue_user'; text: string };
+
 // ============================================================
 // 主组件
 // ============================================================
@@ -179,7 +185,15 @@ export default function App() {
   const [customAtmosphere, setCustomAtmosphere] = useState('');
   const [customScene, setCustomScene] = useState('');
   const [isPureMode, setIsPureMode] = useState(false);
-  const [isDateReadOnly, setIsDateReadOnly] = useState(false); // 从档案进入的回顾模式
+  const [isDateReadOnly, setIsDateReadOnly] = useState(false);
+
+  // 共度片刻会话状态（提升到 App 层，中途退出不丢失）
+  const [dateTimeline, setDateTimeline] = useState<TimelineItem[]>([]);
+  const [dateCursor, setDateCursor] = useState(-1);
+  const [datePhase, setDatePhase] = useState<'scripted' | 'free' | 'wrap_up'>('scripted');
+  const [dateFreeRoundCount, setDateFreeRoundCount] = useState(0);
+  // 是否有进行中的约会会话（用于首页恢复判断）
+  const hasActiveDateSession = dateTimeline.length > 0 && datePhase !== 'wrap_up';
 
   // 游戏
   const [gameRound, setGameRound] = useState(1);
@@ -566,7 +580,21 @@ export default function App() {
                 if (target) {
                   setPreviousView('archive');
                   // 共度片刻从档案进入 = 回顾模式（只读，记录平铺）
-                  if (entry.source_module === 'date_ready') setIsDateReadOnly(true);
+                  if (entry.source_module === 'date_ready') {
+                    setIsDateReadOnly(true);
+                    // 档案回顾：用 mock 预设剧情 + 示例对话平铺（生产侧从 DB 读实际记录）
+                    const mockScenes: TimelineItem[] = [
+                      { type: 'narration', text: `${selectedWeather}的${selectedPlace}，空气里还残留着淡淡的雨后清香。` },
+                      { type: 'dialogue_ta', text: '抱歉，让你久等了。路上看到一样你会喜欢的东西，就耽搁了一会儿。' },
+                      { type: 'narration', text: '他递过来一个精致的小纸袋，里面散发着淡淡的哈密瓜清香。' },
+                      { type: 'dialogue_ta', text: '走吧，晚风有些凉。前面那家店我定了靠窗的位置。' },
+                      { type: 'dialogue_user', text: '你今天穿得好看。' },
+                      { type: 'dialogue_ta', text: '说来有点不好意思，我刚才一直在想你会怎么回应这句话。' },
+                    ];
+                    setDateTimeline(() => mockScenes);
+                    setDatePhase('wrap_up');
+                    setDateCursor(mockScenes.length);
+                  }
                   setCurrentView(target);
                 }
               }}
@@ -608,16 +636,30 @@ export default function App() {
               isPureMode={isPureMode}
               setIsPureMode={setIsPureMode}
               readOnly={isDateReadOnly}
+              timeline={dateTimeline}
+              setTimeline={setDateTimeline}
+              cursor={dateCursor}
+              setCursor={setDateCursor}
+              phase={datePhase}
+              setPhase={setDatePhase}
+              freeRoundCount={dateFreeRoundCount}
+              setFreeRoundCount={setDateFreeRoundCount}
               onBack={() => {
-                if (!isDateReadOnly) {
+                if (!isDateReadOnly && datePhase === 'wrap_up') {
                   addClue('date_ready', `你和${CHARACTER_NAME}在${selectedPlace}度过了一个${selectedAtmosphere}的${selectedScene}`);
                 }
                 setIsDateReadOnly(false);
                 goBack();
+                // 正常模式中途退出：不清空状态，下次可恢复
               }}
               onTakeToChat={() => {
                 sendClueDirect('date_ready');
                 setIsDateReadOnly(false);
+                // 带去聊天后清空会话（已完成）
+                setDateTimeline(() => []);
+                setDateCursor(-1);
+                setDatePhase('scripted');
+                setDateFreeRoundCount(() => 0);
                 goBack();
               }}
               showToast={showToast}
@@ -748,7 +790,11 @@ export default function App() {
               setCustomScene={setCustomScene}
               onConfirm={() => {
                 setShowDateSheet(false);
-                // v1.1：由 Ta 主导时不传参数（后端读上下文记忆），我来决定时传最终值（自定义优先）
+                // 新约会 → 重置会话状态
+                setDateTimeline(() => []);
+                setDateCursor(-1);
+                setDatePhase('scripted');
+                setDateFreeRoundCount(() => 0);
                 if (dateOption === 'ta_led') {
                   startJob('date', { mode: 'ta_led' });
                 } else {
@@ -1914,11 +1960,6 @@ function MomentView({
 //  - 旁白：屏幕中下偏上，淡金细衬线 + 0.4 透明阴影，无头像、无边框
 //  - 角色气泡：屏幕底部，玻璃拟态 + 头像 + 「陆沉：」前缀，白字 sans-serif
 // ============================================================
-type TimelineItem =
-  | { type: 'narration'; text: string }
-  | { type: 'dialogue_ta'; text: string }
-  | { type: 'dialogue_user'; text: string };
-
 interface DateResultViewProps {
   place: string;
   weather: string;
@@ -1929,7 +1970,16 @@ interface DateResultViewProps {
   onBack: () => void;
   onTakeToChat: () => void;
   showToast: (msg: string) => void;
-  readOnly?: boolean; // 从羁绊档案进入的回顾模式：全部记录平铺，无输入框
+  readOnly?: boolean;
+  // 会话状态（提升到 App 层，中途退出不丢失）
+  timeline: TimelineItem[];
+  setTimeline: (fn: (prev: TimelineItem[]) => TimelineItem[]) => void;
+  cursor: number;
+  setCursor: (n: number) => void;
+  phase: 'scripted' | 'free' | 'wrap_up';
+  setPhase: (p: 'scripted' | 'free' | 'wrap_up') => void;
+  freeRoundCount: number;
+  setFreeRoundCount: (fn: (n: number) => number) => void;
 }
 
 function DateResultView({
@@ -1943,6 +1993,14 @@ function DateResultView({
   onTakeToChat,
   showToast,
   readOnly = false,
+  timeline,
+  setTimeline,
+  cursor,
+  setCursor,
+  phase,
+  setPhase,
+  freeRoundCount,
+  setFreeRoundCount,
 }: DateResultViewProps) {
   // ----- 本期：后端一次性返回的预设剧情（mock） -----
   // 生产侧 = 后端 LLM 调用一次，返回 {scenes: TimelineItem[]}
@@ -1975,14 +2033,10 @@ function DateResultView({
     []
   );
 
-  // readOnly（档案回顾）：所有预设剧情一次性铺开
-  const [timeline, setTimeline] = useState<TimelineItem[]>(readOnly ? scriptedScenes : []);
-  const [cursor, setCursor] = useState(readOnly ? scriptedScenes.length : -1);
-  const [phase, setPhase] = useState<'scripted' | 'free' | 'wrap_up'>(readOnly ? 'wrap_up' : 'scripted');
-  const [freeRoundCount, setFreeRoundCount] = useState(0);
+  // readOnly 时 timeline 已在 App 层预填充所有剧情
   const [userInput, setUserInput] = useState('');
-  const [showGuide, setShowGuide] = useState(!readOnly);
-  const [showHistory, setShowHistory] = useState(false); // 正常模式：时钟 icon 切换平铺历史
+  const [showGuide, setShowGuide] = useState(!readOnly && timeline.length === 0);
+  const [showHistory, setShowHistory] = useState(false);
 
   // 首次进入：timeline 为空，第一次点击才 push 第 0 条
   function advanceScripted() {
@@ -2010,7 +2064,7 @@ function DateResultView({
       { type: 'dialogue_ta', text: taReply },
     ]);
     setUserInput('');
-    setFreeRoundCount(nextRound);
+    setFreeRoundCount(() => nextRound);
     if (nextRound >= 10) setPhase('wrap_up');
   }
 
