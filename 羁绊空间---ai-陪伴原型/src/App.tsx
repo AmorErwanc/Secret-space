@@ -5,7 +5,7 @@
  * 羁绊空间 · Ta 的隐秘角落（重构版）
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ChevronLeft,
@@ -74,6 +74,9 @@ export default function App() {
   const [drops, setDrops] = useState<Drop[]>([]);
   const [clues, setClues] = useState<Clue[]>([]);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const activeJobIdRef = useRef<string | null>(null);
+  // 保持 ref 和 state 同步
+  useEffect(() => { activeJobIdRef.current = activeJobId; }, [activeJobId]);
   const [archiveEntries, setArchiveEntries] = useState<ArchiveEntry[]>([]);
   // Ta 的此刻 激活卡动态文字
   const [latestMomentSummary, setLatestMomentSummary] = useState<{
@@ -190,33 +193,27 @@ export default function App() {
       const recordId = genId('rec');
       const targetView = targetMap[jobType];
 
-      // 通过 setActiveJobId 的函数式更新判断用户是否还守着 loading 页
-      setActiveJobId((cur) => {
-        const userWaited = cur === jobId;
+      // 通过 ref 读取当前 activeJobId，判断用户是否还守着 loading 页
+      // 不在 state updater 内产生副作用（StrictMode 下 updater 会被 React 调用两次）
+      const userWaited = activeJobIdRef.current === jobId;
 
-        // ta_moment_purchase 特例：不在这里生成 Drop/Archive，由 generateSnapshot 统一处理
-        // 避免重复产生两条新事件
-        if (jobType === 'ta_moment_purchase') {
-          setJobs((prev) =>
-            prev.map((j) =>
-              j.job_id === jobId
-                ? { ...j, status: 'ready', progress: 1, ready_at: Date.now() }
-                : j
-            )
-          );
-          setTaMomentState('active');
-          const sessionId = genId('session');
-          setCurrentTrackingSessionId(sessionId);
-          setSnapshotCount(0);
-          // 首张快照：用户守到底 → consumed + 直接跳 MomentView；最小化 → ready，走 NewDropBar
-          generateSnapshot(sessionId, userWaited ? 'consumed' : 'ready');
-          if (userWaited) {
-            setCurrentView(targetView);
-            return null;
-          }
-          return cur;
-        }
-
+      // ta_moment_purchase 特例：由 generateSnapshot 统一产生唯一一条 Drop + ArchiveEntry
+      if (jobType === 'ta_moment_purchase') {
+        setJobs((prev) =>
+          prev.map((j) =>
+            j.job_id === jobId
+              ? { ...j, status: 'ready', progress: 1, ready_at: Date.now() }
+              : j
+          )
+        );
+        setTaMomentState('active');
+        const sessionId = genId('session');
+        setCurrentTrackingSessionId(sessionId);
+        setSnapshotCount(0);
+        generateSnapshot(sessionId, userWaited ? 'consumed' : 'ready');
+        setActiveJobId(null);
+        if (userWaited) setCurrentView(targetView);
+      } else {
         // 其它 JobType：正常生成 Drop + Archive
         const dropStatus: Drop['status'] = userWaited
           ? 'consumed'
@@ -263,12 +260,9 @@ export default function App() {
           )
         );
 
-        if (userWaited) {
-          setCurrentView(targetView);
-          return null;
-        }
-        return cur;
-      });
+        setActiveJobId(userWaited ? null : (prev) => prev);
+        if (userWaited) setCurrentView(targetView);
+      }
     }, cfg.estimated_ms);
 
     return jobId;
