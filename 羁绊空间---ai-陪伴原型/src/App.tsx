@@ -75,7 +75,7 @@ export default function App() {
   const [clues, setClues] = useState<Clue[]>([]);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [archiveEntries, setArchiveEntries] = useState<ArchiveEntry[]>([]);
-  // Ta 的此刻 激活卡动态文字：最新一张快照的 summary，由自动掉落刷新
+  // Ta 的此刻 激活卡动态文字
   const [latestMomentSummary, setLatestMomentSummary] = useState<{
     mood: string;
     location: string;
@@ -85,6 +85,9 @@ export default function App() {
     location: '私人画室',
     activity: '正在构思新的作品',
   });
+  // v1.2: 12h 追踪 session 管理（购买时生成 ID，3 次快照共享）
+  const [currentTrackingSessionId, setCurrentTrackingSessionId] = useState<string | null>(null);
+  const [snapshotCount, setSnapshotCount] = useState(0); // 当前 session 已产生快照数（上限 3）
 
   // 浮层
   const [showPurchaseSheet, setShowPurchaseSheet] = useState(false);
@@ -239,7 +242,15 @@ export default function App() {
           )
         );
 
-        if (jobType === 'ta_moment_purchase') setTaMomentState('active');
+        if (jobType === 'ta_moment_purchase') {
+          setTaMomentState('active');
+          // v1.2: 创建追踪 session + 推首张快照
+          const sessionId = genId('session');
+          setCurrentTrackingSessionId(sessionId);
+          setSnapshotCount(0);
+          // 延迟 500ms 推首张快照（让 Drop/Archive 的时间戳和 Job 的 ready_at 有区分）
+          setTimeout(() => generateSnapshot(sessionId), 500);
+        }
 
         // 守到底 → 直接跳目标页
         if (userWaited) {
@@ -281,20 +292,81 @@ export default function App() {
     }
   }
 
-  // 档案标题生成器（本期简化版）
+  // 档案标题生成器（本期简化版，用 CHARACTER_NAME 变量）
   function makeArchiveTitle(source: DropSource, input?: Record<string, unknown>): string {
     if (source === 'date_ready') {
       const place = (input?.place as string) || '某个地方';
       const weather = (input?.weather as string) || '';
-      return `和陆沉的${place}之约${weather ? ' · ' + weather : ''}`;
+      return `和${CHARACTER_NAME}的${place}之约${weather ? ' · ' + weather : ''}`;
     }
-    if (source === 'ta_moment_first') return '陆沉的首张私密快照';
-    if (source === 'ta_moment_snapshot') return '陆沉的新快照';
+    if (source === 'ta_moment_first') return `${CHARACTER_NAME}的首张私密快照`;
+    if (source === 'ta_moment_snapshot') return `${CHARACTER_NAME}的新快照`;
     if (source === 'game_scene_ready') return '一局真心话大冒险';
     if (source === 'game_settlement_ready') return '你们的羁绊票根';
-    if (source === 'ta_world_browser') return '陆沉的浏览器记录';
-    if (source === 'ta_world_shopping') return '陆沉的购物清单';
+    if (source === 'ta_world_browser') return `${CHARACTER_NAME}的浏览器记录`;
+    if (source === 'ta_world_shopping') return `${CHARACTER_NAME}的购物清单`;
     return '新的羁绊片段';
+  }
+
+  // v1.2: 手动生成一张快照（MomentView 内「刷新快照」按钮调用）
+  // 共用 mock 数据池，生产侧为后端 LLM 调用
+  const moodPool = ['沉默', '有点想你', '心情不错', '有点累', '发呆', '专注'];
+  const locPool = ['私人画室', '阳台', '老地方的咖啡馆', '天台', '车里', '书房'];
+  const actPool = [
+    '对着一张旧照片出神',
+    '反复点开你的对话框又退出',
+    '在看窗外的雨',
+    '刚挂了一通电话',
+    '戴着耳机没动',
+    '翻着你之前发给他的链接',
+  ];
+
+  function generateSnapshot(sessionId: string) {
+    if (snapshotCount >= 3) return; // 上限 3 次
+    const src: DropSource = snapshotCount === 0 ? 'ta_moment_first' : 'ta_moment_snapshot';
+    const recId = genId('rec');
+    const dropId = genId('drop');
+    const summary = {
+      mood: moodPool[Math.floor(Math.random() * moodPool.length)],
+      location: locPool[Math.floor(Math.random() * locPool.length)],
+      activity: actPool[Math.floor(Math.random() * actPool.length)],
+    };
+    setLatestMomentSummary(summary);
+
+    const newDrop: Drop = {
+      drop_id: dropId,
+      source_module: src,
+      record_id: recId,
+      created_at: Date.now(),
+      status: 'consumed', // 手动刷新 = 用户已在看，直接 consumed
+      progress: 1,
+      teaser_copy: pickTeaser(src),
+      cover_thumb: '',
+      target_view: 'moment',
+      expires_at: Date.now() + 12 * 3600 * 1000,
+      snapshot_summary: summary,
+      archived_at: Date.now(),
+      favorited: false,
+    };
+    setDrops((prev) => [newDrop, ...prev]);
+    setArchiveEntries((prev) => [
+      {
+        entry_id: genId('arch'),
+        source_module: src,
+        record_id: recId,
+        tab: 'ta_moment',
+        title: `${CHARACTER_NAME} · ${summary.location}`,
+        subtitle: `${summary.mood} · ${summary.activity}`,
+        cover_thumb: '',
+        created_at: Date.now(),
+        favorited: false,
+        clue_sent: false,
+        source_drop_id: dropId,
+        tracking_session_id: sessionId,
+      },
+      ...prev,
+    ]);
+    setSnapshotCount((n) => n + 1);
   }
 
   // ============================================================
@@ -393,8 +465,18 @@ export default function App() {
           {currentView === 'moment' && (
             <MomentView
               key="moment"
+              snapshotCount={snapshotCount}
+              latestSummary={latestMomentSummary}
               onBack={() => setCurrentView('home')}
               onOpenTracking={() => setShowTrackingResult(true)}
+              onRefreshSnapshot={() => {
+                if (currentTrackingSessionId && snapshotCount < 3) {
+                  generateSnapshot(currentTrackingSessionId);
+                  showToast(`第 ${snapshotCount + 1} 次快照已刷新`);
+                } else {
+                  showToast('本轮追踪快照已全部生成（3/3）');
+                }
+              }}
             />
           )}
 
@@ -982,6 +1064,147 @@ function HomeView({
 // ArchiveView
 // ============================================================
 // ============================================================
+// TaMomentGroupedList — Ta 的此刻档案分组渲染（v1.2）
+// 按 tracking_session_id 分组，组标题只显示时间，组内倒序
+// 「带去聊天」放在追踪记录（组）级别
+// ============================================================
+function TaMomentGroupedList({
+  entries,
+  onFavorite,
+  onTakeToChat,
+  showToast,
+}: {
+  entries: ArchiveEntry[];
+  onFavorite: (entryId: string) => void;
+  onTakeToChat: (entry: ArchiveEntry) => void;
+  showToast: (msg: string) => void;
+}) {
+  // 按 tracking_session_id 分组（无 session 的算独立组）
+  const groups = useMemo(() => {
+    const map = new Map<string, ArchiveEntry[]>();
+    entries.forEach((e) => {
+      const key = e.tracking_session_id || e.entry_id;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(e);
+    });
+    // 每组按 created_at 倒序（新的在前）
+    const result: { sessionId: string; items: ArchiveEntry[]; sessionTime: number }[] = [];
+    map.forEach((items, sessionId) => {
+      items.sort((a, b) => b.created_at - a.created_at);
+      result.push({ sessionId, items, sessionTime: Math.min(...items.map((i) => i.created_at)) });
+    });
+    // 组间按最早时间倒序
+    result.sort((a, b) => b.sessionTime - a.sessionTime);
+    return result;
+  }, [entries]);
+
+  // 组级别的 clue_sent 判断：组内任意一条 clue_sent=true 则整组算已带去
+  const isGroupSent = (items: ArchiveEntry[]) => items.some((e) => e.clue_sent);
+
+  return (
+    <div className="space-y-5">
+      {groups.map((group, gIdx) => (
+        <div key={group.sessionId}>
+          {/* 组标题：只显示时间 */}
+          <div className="flex items-center gap-2 mb-2 px-1">
+            <Activity size={12} className="text-pink-400" />
+            <p className="text-[10px] text-rose-700/70 font-bold">
+              {new Date(group.sessionTime).toLocaleDateString('zh-CN', {
+                month: 'long',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+              {' · '}深度追踪
+            </p>
+            <span className="text-[9px] text-rose-400/50">{group.items.length} 张快照</span>
+          </div>
+
+          {/* 组内快照列表，用虚线分隔 */}
+          <div className="bg-white/70 backdrop-blur-md border border-rose-100/50 rounded-2xl overflow-hidden shadow-sm">
+            {group.items.map((entry, idx) => (
+              <div key={entry.entry_id}>
+                {idx > 0 && <div className="border-t border-dashed border-rose-200/60 mx-4" />}
+                <div className="p-3 flex gap-3">
+                  <div className="w-12 h-14 rounded-lg bg-rose-50 overflow-hidden flex-shrink-0">
+                    <img
+                      src={`https://picsum.photos/seed/${entry.record_id}/150/180`}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-bold text-rose-950 truncate">{entry.title}</p>
+                      <button
+                        onClick={() => onFavorite(entry.entry_id)}
+                        className="w-7 h-7 flex items-center justify-center active:scale-90"
+                      >
+                        <Star
+                          size={13}
+                          className={entry.favorited ? 'text-amber-400' : 'text-rose-200'}
+                          fill={entry.favorited ? 'currentColor' : 'none'}
+                        />
+                      </button>
+                    </div>
+                    {entry.subtitle && (
+                      <p className="text-[9px] text-rose-700/60 truncate">{entry.subtitle}</p>
+                    )}
+                    <p className="text-[8px] text-rose-400/50 mt-0.5">
+                      {new Date(entry.created_at).toLocaleTimeString('zh-CN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {/* 组级「带去聊天」 */}
+            <div className="px-3 pb-3 pt-1 border-t border-rose-100/40">
+              {isGroupSent(group.items) ? (
+                <div>
+                  <button
+                    disabled
+                    className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-400 cursor-not-allowed"
+                  >
+                    已带去聊天
+                  </button>
+                  <p className="text-[8px] text-gray-400 mt-1">
+                    这条追踪记录已带去过聊天了 · 每段羁绊只能展开一次
+                  </p>
+                </div>
+              ) : (
+                <button
+                  onClick={() => {
+                    onTakeToChat(group.items[0]); // 用组内第一条触发
+                    showToast('已带去聊天，回到主线对话即可展开');
+                  }}
+                  className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-rose-400 to-pink-400 text-white shadow-sm active:scale-95 transition-transform flex items-center gap-1"
+                >
+                  <Send size={10} />
+                  带去聊天
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 组间分界线 */}
+          {gIdx < groups.length - 1 && (
+            <div className="flex items-center gap-3 mt-4 px-4">
+              <div className="flex-1 border-t border-rose-200/40" />
+              <span className="text-[8px] text-rose-300/60">···</span>
+              <div className="flex-1 border-t border-rose-200/40" />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ============================================================
 // ArchiveView — 羁绊档案（v1.1 · 4 Tab + 筛选 + 收藏 + 一次性说明）
 // ============================================================
 interface ArchiveViewProps {
@@ -1154,6 +1377,14 @@ function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, showToast }: A
             <p className="text-sm text-rose-900/60 font-bold mb-1">还没有属于你们的羁绊</p>
             <p className="text-[10px] text-rose-400/60">去首页开始一次约会、小游戏或 Ta 的此刻吧</p>
           </div>
+        ) : activeTab === 'ta_moment' ? (
+          /* ---- Ta 的此刻：按 tracking_session_id 分组 ---- */
+          <TaMomentGroupedList
+            entries={filteredEntries}
+            onFavorite={onFavorite}
+            onTakeToChat={onTakeToChat}
+            showToast={showToast}
+          />
         ) : (
           <div className="space-y-3">
             {filteredEntries.map((entry, idx) => (
@@ -1263,7 +1494,19 @@ function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, showToast }: A
 // ============================================================
 // MomentView
 // ============================================================
-function MomentView({ onBack, onOpenTracking }: { onBack: () => void; onOpenTracking: () => void }) {
+function MomentView({
+  snapshotCount,
+  latestSummary,
+  onBack,
+  onOpenTracking,
+  onRefreshSnapshot,
+}: {
+  snapshotCount: number;
+  latestSummary: { mood: string; location: string; activity: string };
+  onBack: () => void;
+  onOpenTracking: () => void;
+  onRefreshSnapshot: () => void;
+}) {
   return (
     <motion.div
       initial={{ x: '100%' }}
@@ -1355,14 +1598,28 @@ function MomentView({ onBack, onOpenTracking }: { onBack: () => void; onOpenTrac
           </div>
         </div>
 
-        {/* 2. 中部：期待值管理 */}
-        <div className="px-6 py-4">
-          <div className="bg-slate-50 rounded-full py-2.5 px-4 flex items-center justify-center border border-slate-100">
+        {/* 2. 中部：追踪进度 + 手动刷新按钮 */}
+        <div className="px-6 py-4 space-y-3">
+          <div className="bg-slate-50 rounded-full py-2.5 px-4 flex items-center justify-between border border-slate-100">
             <span className="text-[11px] text-slate-500 font-medium tracking-wide">
-              距离下一次深度追踪掉落还有：
-              <span className="text-purple-500 font-bold tabular-nums">02:15:30</span>
+              本轮快照：<span className="text-purple-500 font-bold">{snapshotCount} / 3</span>
             </span>
+            <span className="text-[10px] text-slate-400">12h 深度追踪中</span>
           </div>
+          {snapshotCount < 3 && (
+            <button
+              onClick={onRefreshSnapshot}
+              className="w-full py-3 bg-gradient-to-r from-pink-400 to-purple-400 text-white text-xs font-bold rounded-full shadow-lg shadow-pink-200/60 active:scale-95 transition-transform flex items-center justify-center gap-2"
+            >
+              <Sparkles size={14} />
+              刷新快照（模拟 {snapshotCount === 0 ? '3h' : '6h'} 后的第 {snapshotCount + 1} 次）
+            </button>
+          )}
+          {snapshotCount >= 3 && (
+            <div className="text-center text-[10px] text-slate-400 py-2">
+              本轮追踪快照已全部生成
+            </div>
+          )}
         </div>
 
         <div className="px-6 pb-12 relative">
