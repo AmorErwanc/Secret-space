@@ -194,11 +194,34 @@ export default function App() {
       setActiveJobId((cur) => {
         const userWaited = cur === jobId;
 
-        // Drop 产出：守到底 → 直接 consumed；最小化退出 → 看 exit_behavior
+        // ta_moment_purchase 特例：不在这里生成 Drop/Archive，由 generateSnapshot 统一处理
+        // 避免重复产生两条新事件
+        if (jobType === 'ta_moment_purchase') {
+          setJobs((prev) =>
+            prev.map((j) =>
+              j.job_id === jobId
+                ? { ...j, status: 'ready', progress: 1, ready_at: Date.now() }
+                : j
+            )
+          );
+          setTaMomentState('active');
+          const sessionId = genId('session');
+          setCurrentTrackingSessionId(sessionId);
+          setSnapshotCount(0);
+          // 首张快照：用户守到底 → consumed + 直接跳 MomentView；最小化 → ready，走 NewDropBar
+          generateSnapshot(sessionId, userWaited ? 'consumed' : 'ready');
+          if (userWaited) {
+            setCurrentView(targetView);
+            return null;
+          }
+          return cur;
+        }
+
+        // 其它 JobType：正常生成 Drop + Archive
         const dropStatus: Drop['status'] = userWaited
           ? 'consumed'
           : cfg.exit_behavior === 'to_home_silent'
-            ? 'consumed' // game_settlement 最小化也算 consumed，因为不通知
+            ? 'consumed'
             : 'ready';
 
         const drop: Drop = {
@@ -217,7 +240,6 @@ export default function App() {
         };
         setDrops((prev) => [drop, ...prev]);
 
-        // 档案沉淀（所有资产都进，不管从哪条路径进入）
         const archiveEntry: ArchiveEntry = {
           entry_id: genId('arch'),
           source_module: source,
@@ -233,7 +255,6 @@ export default function App() {
         };
         setArchiveEntries((prev) => [archiveEntry, ...prev]);
 
-        // Job 状态更新
         setJobs((prev) =>
           prev.map((j) =>
             j.job_id === jobId
@@ -242,23 +263,10 @@ export default function App() {
           )
         );
 
-        if (jobType === 'ta_moment_purchase') {
-          setTaMomentState('active');
-          // v1.2: 创建追踪 session + 推首张快照
-          const sessionId = genId('session');
-          setCurrentTrackingSessionId(sessionId);
-          setSnapshotCount(0);
-          // 延迟 500ms 推首张快照（让 Drop/Archive 的时间戳和 Job 的 ready_at 有区分）
-          setTimeout(() => generateSnapshot(sessionId), 500);
-        }
-
-        // 守到底 → 直接跳目标页
         if (userWaited) {
           setCurrentView(targetView);
           return null;
         }
-        // 最小化且是 game_settlement → 静默（已经在 minimizeActiveJob 里处理了 setCurrentView('home')）
-        // 最小化且是其它 → Drop 保持 ready，等用户从 NewDropBar 点击
         return cur;
       });
     }, cfg.estimated_ms);
@@ -321,7 +329,7 @@ export default function App() {
     '翻着你之前发给他的链接',
   ];
 
-  function generateSnapshot(sessionId: string) {
+  function generateSnapshot(sessionId: string, statusOverride?: Drop['status']) {
     if (snapshotCount >= 3) return; // 上限 3 次
     const src: DropSource = snapshotCount === 0 ? 'ta_moment_first' : 'ta_moment_snapshot';
     const recId = genId('rec');
@@ -338,7 +346,7 @@ export default function App() {
       source_module: src,
       record_id: recId,
       created_at: Date.now(),
-      status: 'consumed', // 手动刷新 = 用户已在看，直接 consumed
+      status: statusOverride || 'consumed', // 默认 consumed（手动刷新时用户已在看）
       progress: 1,
       teaser_copy: pickTeaser(src),
       cover_thumb: '',
@@ -467,6 +475,9 @@ export default function App() {
               key="moment"
               snapshotCount={snapshotCount}
               latestSummary={latestMomentSummary}
+              snapshots={archiveEntries.filter(
+                (e) => e.tab === 'ta_moment' && e.tracking_session_id === currentTrackingSessionId
+              ).sort((a, b) => b.created_at - a.created_at)}
               onBack={() => setCurrentView('home')}
               onOpenTracking={() => setShowTrackingResult(true)}
               onRefreshSnapshot={() => {
@@ -1497,12 +1508,14 @@ function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, showToast }: A
 function MomentView({
   snapshotCount,
   latestSummary,
+  snapshots,
   onBack,
   onOpenTracking,
   onRefreshSnapshot,
 }: {
   snapshotCount: number;
   latestSummary: { mood: string; location: string; activity: string };
+  snapshots: ArchiveEntry[];
   onBack: () => void;
   onOpenTracking: () => void;
   onRefreshSnapshot: () => void;
@@ -1622,55 +1635,82 @@ function MomentView({
           )}
         </div>
 
+        {/* 时间线：动态绑定实际快照数据 */}
         <div className="px-6 pb-12 relative">
           <div className="absolute left-[33px] top-0 bottom-0 w-px bg-slate-200" />
           <div className="space-y-8 relative">
-            <div className="flex gap-4 items-start">
-              <div className="relative z-10 w-4 h-4 rounded-full bg-purple-500 border-4 border-white shadow-sm mt-5" />
-              <motion.div
-                whileTap={{ scale: 0.98 }}
-                onClick={onOpenTracking}
-                className="flex-1 bg-white rounded-2xl p-3 flex gap-3 border border-pink-300 shadow-md shadow-pink-100 relative cursor-pointer"
-              >
-                <div className="bg-red-500 w-3 h-3 rounded-full absolute -top-1 -right-1 border-2 border-white" />
-                <div className="w-16 h-20 bg-slate-100 rounded-lg overflow-hidden flex-shrink-0 border-2 border-white shadow-sm">
-                  <img
-                    src="https://picsum.photos/seed/moment1/200/300"
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-                <div className="flex-1 py-1">
-                  <p className="text-[10px] text-slate-400 font-bold">12:30 捕获到一段行程</p>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    陆沉正在 <span className="font-bold text-slate-800">私人画室</span>{' '}
-                    停留，似乎在构思新的作品...
-                  </p>
-                </div>
-              </motion.div>
-            </div>
-
-            <div className="flex gap-4 items-start">
-              <div className="relative z-10 w-4 h-4 rounded-full bg-purple-400 border-4 border-white shadow-sm mt-5" />
-              <div className="flex-1 bg-white rounded-2xl p-3 flex gap-3 border border-slate-100">
-                <div className="w-16 h-20 bg-slate-100 rounded-lg overflow-hidden flex-shrink-0 border-2 border-white shadow-sm opacity-80">
-                  <img
-                    src="https://picsum.photos/seed/moment2/200/300"
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-                <div className="flex-1 py-1">
-                  <p className="text-[10px] text-slate-400">09:15 捕获到一段行程</p>
-                  <p className="text-xs text-slate-500 mt-1">陆沉结束了晨跑，正在寓所露台小憩。</p>
-                </div>
+            {snapshots.length === 0 ? (
+              <div className="flex gap-4 items-center py-4">
+                <div className="relative z-10 w-4 h-4 rounded-full border-2 border-dashed border-slate-300 bg-white ml-0.5" />
+                <p className="text-xs text-slate-400 font-medium">等待第一张快照…</p>
               </div>
-            </div>
+            ) : (
+              snapshots.map((snap, idx) => (
+                <motion.div
+                  key={snap.entry_id}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: idx * 0.1 }}
+                  className="flex gap-4 items-start"
+                >
+                  <div
+                    className={`relative z-10 w-4 h-4 rounded-full border-4 border-white shadow-sm mt-5 ${
+                      idx === 0 ? 'bg-purple-500' : 'bg-purple-400'
+                    }`}
+                  />
+                  <motion.div
+                    whileTap={{ scale: 0.98 }}
+                    onClick={idx === 0 ? onOpenTracking : undefined}
+                    className={`flex-1 bg-white rounded-2xl p-3 flex gap-3 border ${
+                      idx === 0
+                        ? 'border-pink-300 shadow-md shadow-pink-100 cursor-pointer'
+                        : 'border-slate-100'
+                    } relative`}
+                  >
+                    {idx === 0 && (
+                      <div className="bg-red-500 w-3 h-3 rounded-full absolute -top-1 -right-1 border-2 border-white" />
+                    )}
+                    <div
+                      className={`w-16 h-20 bg-slate-100 rounded-lg overflow-hidden flex-shrink-0 border-2 border-white shadow-sm ${
+                        idx > 0 ? 'opacity-80' : ''
+                      }`}
+                    >
+                      <img
+                        src={`https://picsum.photos/seed/${snap.record_id}/200/300`}
+                        className="w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                    <div className="flex-1 py-1">
+                      <p className="text-[10px] text-slate-400 font-bold">
+                        {new Date(snap.created_at).toLocaleTimeString('zh-CN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}{' '}
+                        捕获到一段行程
+                      </p>
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                        {snap.title.replace(`${CHARACTER_NAME} · `, `${CHARACTER_NAME}正在 `)}{' '}
+                        停留
+                      </p>
+                      {snap.subtitle && (
+                        <p className="text-[10px] text-slate-400 mt-0.5">{snap.subtitle}</p>
+                      )}
+                    </div>
+                  </motion.div>
+                </motion.div>
+              ))
+            )}
 
-            <div className="flex gap-4 items-center">
-              <div className="relative z-10 w-4 h-4 rounded-full border-2 border-dashed border-slate-300 bg-white ml-0.5" />
-              <p className="text-xs text-slate-400 font-medium">预计 19:30 开启下一次同步</p>
-            </div>
+            {/* 下一次快照预告 */}
+            {snapshotCount < 3 && (
+              <div className="flex gap-4 items-center">
+                <div className="relative z-10 w-4 h-4 rounded-full border-2 border-dashed border-slate-300 bg-white ml-0.5" />
+                <p className="text-xs text-slate-400 font-medium">
+                  等待第 {snapshotCount + 1} 次快照…（点击上方按钮模拟）
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </div>
