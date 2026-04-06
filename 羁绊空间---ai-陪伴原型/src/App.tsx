@@ -77,7 +77,61 @@ export default function App() {
   const activeJobIdRef = useRef<string | null>(null);
   // 保持 ref 和 state 同步
   useEffect(() => { activeJobIdRef.current = activeJobId; }, [activeJobId]);
-  const [archiveEntries, setArchiveEntries] = useState<ArchiveEntry[]>([]);
+  // 预埋 demo 数据，首次进入档案即有内容
+  const [archiveEntries, setArchiveEntries] = useState<ArchiveEntry[]>(() => {
+    const demoSessionId = 'demo_session_001';
+    const now = Date.now();
+    const h = 3600 * 1000;
+    return [
+      // 共度片刻 × 2
+      {
+        entry_id: 'demo_date_1', source_module: 'date_ready' as DropSource, record_id: 'demo_rec_d1',
+        tab: 'date' as const, title: `和${CHARACTER_NAME}的海边之约 · 落日黄昏`, subtitle: '路灯已经亮了，他说他已经到了',
+        cover_thumb: '', created_at: now - 2 * 24 * h, favorited: true, clue_sent: false,
+      },
+      {
+        entry_id: 'demo_date_2', source_module: 'date_ready' as DropSource, record_id: 'demo_rec_d2',
+        tab: 'date' as const, title: `和${CHARACTER_NAME}的咖啡店之约 · 微雨午后`, subtitle: '场景搭建完毕，他正朝你这边望过来',
+        cover_thumb: '', created_at: now - 5 * 24 * h, favorited: false, clue_sent: false,
+      },
+      // Ta 的此刻 × 3（一组完整追踪）
+      {
+        entry_id: 'demo_tm_1', source_module: 'ta_moment_snapshot' as DropSource, record_id: 'demo_rec_tm1',
+        tab: 'ta_moment' as const, title: `${CHARACTER_NAME} · 天台`, subtitle: '有点想你 · 对着天空发呆',
+        cover_thumb: '', created_at: now - 3 * 24 * h + 6 * h, favorited: false, clue_sent: false,
+        tracking_session_id: demoSessionId,
+      },
+      {
+        entry_id: 'demo_tm_2', source_module: 'ta_moment_snapshot' as DropSource, record_id: 'demo_rec_tm2',
+        tab: 'ta_moment' as const, title: `${CHARACTER_NAME} · 私人画室`, subtitle: '专注 · 翻着你之前发给他的链接',
+        cover_thumb: '', created_at: now - 3 * 24 * h + 3 * h, favorited: false, clue_sent: false,
+        tracking_session_id: demoSessionId,
+      },
+      {
+        entry_id: 'demo_tm_3', source_module: 'ta_moment_first' as DropSource, record_id: 'demo_rec_tm3',
+        tab: 'ta_moment' as const, title: `${CHARACTER_NAME} · 阳台`, subtitle: '沉默 · 在看窗外的雨',
+        cover_thumb: '', created_at: now - 3 * 24 * h, favorited: false, clue_sent: false,
+        tracking_session_id: demoSessionId,
+      },
+      // Ta 的世界 × 2
+      {
+        entry_id: 'demo_tw_1', source_module: 'ta_world_browser' as DropSource, record_id: 'demo_rec_tw1',
+        tab: 'ta_world' as const, title: `${CHARACTER_NAME}的浏览器记录`, subtitle: '他的浏览器里藏了一些你没见过的关键词',
+        cover_thumb: '', created_at: now - 1 * 24 * h, favorited: false, clue_sent: false,
+      },
+      {
+        entry_id: 'demo_tw_2', source_module: 'ta_world_shopping' as DropSource, record_id: 'demo_rec_tw2',
+        tab: 'ta_world' as const, title: `${CHARACTER_NAME}的购物清单`, subtitle: '他悄悄加入购物车的那些东西，里面好像有你',
+        cover_thumb: '', created_at: now - 4 * 24 * h, favorited: false, clue_sent: true,
+      },
+      // 小游戏 × 1
+      {
+        entry_id: 'demo_game_1', source_module: 'game_settlement_ready' as DropSource, record_id: 'demo_rec_g1',
+        tab: 'game' as const, title: '你们的羁绊票根', subtitle: '今天的这一局，他想把它收藏起来',
+        cover_thumb: '', created_at: now - 6 * 24 * h, favorited: true, clue_sent: false,
+      },
+    ];
+  });
   // Ta 的此刻 激活卡动态文字
   const [latestMomentSummary, setLatestMomentSummary] = useState<{
     mood: string;
@@ -459,6 +513,20 @@ export default function App() {
                 setArchiveEntries((prev) =>
                   prev.map((e) => (e.entry_id === entry.entry_id ? { ...e, clue_sent: true } : e))
                 );
+              }}
+              onViewDetail={(entry) => {
+                // 根据 source_module 跳到对应详情页
+                const viewMap: Partial<Record<DropSource, View>> = {
+                  date_ready: 'date_result',
+                  ta_moment_first: 'moment',
+                  ta_moment_snapshot: 'moment',
+                  game_scene_ready: 'game_truth_or_dare',
+                  game_settlement_ready: 'game_settlement',
+                  ta_world_browser: 'ta_world_browser',
+                  ta_world_shopping: 'ta_world_shopping',
+                };
+                const target = viewMap[entry.source_module];
+                if (target) setCurrentView(target);
               }}
               showToast={showToast}
             />
@@ -1077,11 +1145,13 @@ function TaMomentGroupedList({
   entries,
   onFavorite,
   onTakeToChat,
+  onViewDetail,
   showToast,
 }: {
   entries: ArchiveEntry[];
   onFavorite: (entryId: string) => void;
   onTakeToChat: (entry: ArchiveEntry) => void;
+  onViewDetail: (entry: ArchiveEntry) => void;
   showToast: (msg: string) => void;
 }) {
   // 按 tracking_session_id 分组（无 session 的算独立组）
@@ -1110,8 +1180,11 @@ function TaMomentGroupedList({
     <div className="space-y-5">
       {groups.map((group, gIdx) => (
         <div key={group.sessionId}>
-          {/* 组标题：只显示时间 */}
-          <div className="flex items-center gap-2 mb-2 px-1">
+          {/* 组标题：只显示时间，点击跳 MomentView */}
+          <div
+            onClick={() => onViewDetail(group.items[0])}
+            className="flex items-center gap-2 mb-2 px-1 cursor-pointer active:opacity-70 transition-opacity"
+          >
             <Activity size={12} className="text-pink-400" />
             <p className="text-[10px] text-rose-700/70 font-bold">
               {new Date(group.sessionTime).toLocaleDateString('zh-CN', {
@@ -1217,6 +1290,7 @@ interface ArchiveViewProps {
   onBack: () => void;
   onFavorite: (entryId: string) => void;
   onTakeToChat: (entry: ArchiveEntry) => void;
+  onViewDetail: (entry: ArchiveEntry) => void;
   showToast: (msg: string) => void;
 }
 
@@ -1227,7 +1301,7 @@ const ARCHIVE_TABS: { key: ArchiveEntry['tab']; label: string }[] = [
   { key: 'game', label: '小游戏' },
 ];
 
-function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, showToast }: ArchiveViewProps) {
+function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, onViewDetail, showToast }: ArchiveViewProps) {
   const [activeTab, setActiveTab] = useState<ArchiveEntry['tab']>('date');
   const [showFilter, setShowFilter] = useState(false);
   const [timeFilter, setTimeFilter] = useState<'all' | '7d' | '30d'>('all');
@@ -1388,6 +1462,7 @@ function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, showToast }: A
             entries={filteredEntries}
             onFavorite={onFavorite}
             onTakeToChat={onTakeToChat}
+            onViewDetail={onViewDetail}
             showToast={showToast}
           />
         ) : (
@@ -1398,7 +1473,8 @@ function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, showToast }: A
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: idx * 0.05 }}
-                className="bg-white/70 backdrop-blur-md border border-rose-100/50 rounded-2xl p-4 shadow-sm"
+                onClick={() => onViewDetail(entry)}
+                className="bg-white/70 backdrop-blur-md border border-rose-100/50 rounded-2xl p-4 shadow-sm cursor-pointer active:scale-[0.98] transition-transform"
               >
                 <div className="flex gap-3">
                   {/* 缩略图占位 */}
