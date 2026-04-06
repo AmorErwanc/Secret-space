@@ -38,6 +38,7 @@ import {
   Search,
   Star,
   Cat,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   View,
@@ -464,7 +465,24 @@ export default function App() {
           )}
 
           {currentView === 'archive' && (
-            <ArchiveView key="archive" onBack={() => setCurrentView('home')} />
+            <ArchiveView
+              key="archive"
+              entries={archiveEntries}
+              onBack={() => setCurrentView('home')}
+              onFavorite={(entryId) => {
+                setArchiveEntries((prev) =>
+                  prev.map((e) => (e.entry_id === entryId ? { ...e, favorited: !e.favorited } : e))
+                );
+              }}
+              onTakeToChat={(entry) => {
+                if (entry.clue_sent) return;
+                sendClueDirect(entry.source_module);
+                setArchiveEntries((prev) =>
+                  prev.map((e) => (e.entry_id === entry.entry_id ? { ...e, clue_sent: true } : e))
+                );
+              }}
+              showToast={showToast}
+            />
           )}
 
           {currentView === 'moment' && (
@@ -1044,7 +1062,50 @@ function HomeView({
 // ============================================================
 // ArchiveView
 // ============================================================
-function ArchiveView({ onBack }: { onBack: () => void }) {
+// ============================================================
+// ArchiveView — 羁绊档案（v1.1 · 4 Tab + 筛选 + 收藏 + 一次性说明）
+// ============================================================
+interface ArchiveViewProps {
+  entries: ArchiveEntry[];
+  onBack: () => void;
+  onFavorite: (entryId: string) => void;
+  onTakeToChat: (entry: ArchiveEntry) => void;
+  showToast: (msg: string) => void;
+}
+
+const ARCHIVE_TABS: { key: ArchiveEntry['tab']; label: string }[] = [
+  { key: 'date', label: '共度片刻' },
+  { key: 'ta_moment', label: 'Ta 的此刻' },
+  { key: 'ta_world', label: 'Ta 的世界' },
+  { key: 'game', label: '小游戏' },
+];
+
+function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, showToast }: ArchiveViewProps) {
+  const [activeTab, setActiveTab] = useState<ArchiveEntry['tab']>('date');
+  const [showFilter, setShowFilter] = useState(false);
+  const [timeFilter, setTimeFilter] = useState<'all' | '7d' | '30d'>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'recent_view'>('newest');
+  const [favOnly, setFavOnly] = useState(false);
+  const [hasShownGuide, setHasShownGuide] = useState(false);
+
+  // 时间筛选阈值
+  const cutoffMs =
+    timeFilter === '7d' ? 7 * 24 * 3600 * 1000 : timeFilter === '30d' ? 30 * 24 * 3600 * 1000 : 0;
+
+  const filteredEntries = entries
+    .filter((e) => e.tab === activeTab)
+    .filter((e) => (favOnly ? e.favorited : true))
+    .filter((e) => (cutoffMs > 0 ? Date.now() - e.created_at < cutoffMs : true))
+    .sort((a, b) => b.created_at - a.created_at);
+
+  // Tab 图标
+  const tabIcon = (tab: ArchiveEntry['tab']) => {
+    if (tab === 'date') return <Camera size={14} />;
+    if (tab === 'ta_moment') return <Activity size={14} />;
+    if (tab === 'ta_world') return <Globe size={14} />;
+    return <Gamepad2 size={14} />;
+  };
+
   return (
     <motion.div
       initial={{ x: '100%' }}
@@ -1052,42 +1113,229 @@ function ArchiveView({ onBack }: { onBack: () => void }) {
       exit={{ x: '100%' }}
       className="flex-1 flex flex-col bg-gradient-to-b from-rose-50 to-white"
     >
-      <header className="px-4 pt-14 pb-4 flex items-center gap-4 border-b border-rose-100/50">
+      {/* Header */}
+      <header className="px-4 pt-14 pb-3 flex items-center justify-between border-b border-rose-100/50">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onBack}
+            className="w-10 h-10 flex items-center justify-center rounded-full bg-white/80 shadow-sm active:scale-90 transition-transform"
+          >
+            <ChevronLeft size={20} className="text-rose-900" />
+          </button>
+          <h1 className="text-lg font-bold text-rose-900">羁绊档案</h1>
+        </div>
         <button
-          onClick={onBack}
-          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/80 shadow-sm active:scale-90 transition-transform"
+          onClick={() => setShowFilter(!showFilter)}
+          className={`w-10 h-10 flex items-center justify-center rounded-full shadow-sm active:scale-90 transition-all ${
+            showFilter ? 'bg-rose-400 text-white' : 'bg-white/80 text-rose-900'
+          }`}
         >
-          <ChevronLeft size={20} className="text-rose-900" />
+          <SlidersHorizontal size={18} />
         </button>
-        <h1 className="text-lg font-bold text-rose-900">羁绊档案</h1>
       </header>
-      <div className="flex-1 overflow-y-auto p-4 space-y-6 no-scrollbar">
-        <div className="flex gap-4 border-b border-rose-100 pb-2">
-          <span className="text-sm font-bold border-b-2 border-rose-400 pb-2 text-rose-900">
-            全部资产
-          </span>
-          <span className="text-sm text-rose-400/50">语音</span>
-          <span className="text-sm text-rose-400/50">影像</span>
-          <span className="text-sm text-rose-400/50">票根</span>
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div
-              key={i}
-              className="aspect-[3/4] rounded-2xl bg-white/60 border border-rose-100/50 flex flex-col p-3 gap-2 shadow-sm"
+
+      {/* Tab 栏 */}
+      <div className="px-4 pt-3 flex gap-2 overflow-x-auto no-scrollbar">
+        {ARCHIVE_TABS.map((tab) => {
+          const count = entries.filter((e) => e.tab === tab.key).length;
+          return (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-[11px] font-bold whitespace-nowrap transition-all ${
+                activeTab === tab.key
+                  ? 'bg-gradient-to-r from-rose-400 to-pink-400 text-white shadow-md'
+                  : 'bg-white/70 text-rose-700/70 border border-rose-100'
+              }`}
             >
-              <div className="flex-1 rounded-xl bg-rose-50 overflow-hidden">
-                <img
-                  src={`https://picsum.photos/seed/${i + 20}/300/400`}
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
+              {tabIcon(tab.key)}
+              {tab.label}
+              {count > 0 && (
+                <span
+                  className={`ml-0.5 text-[9px] px-1.5 py-0.5 rounded-full ${
+                    activeTab === tab.key ? 'bg-white/30 text-white' : 'bg-rose-100 text-rose-600'
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 筛选面板（右上漏斗点击弹出） */}
+      <AnimatePresence>
+        {showFilter && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden mx-4 mt-2"
+          >
+            <div className="bg-white/80 backdrop-blur-md border border-rose-100/50 rounded-2xl p-4 shadow-sm space-y-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] text-rose-900/60 font-bold w-12">时间</span>
+                {(['all', '7d', '30d'] as const).map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => setTimeFilter(v)}
+                    className={`px-3 py-1 rounded-full text-[10px] font-bold border transition-all ${
+                      timeFilter === v
+                        ? 'bg-rose-400 text-white border-rose-400'
+                        : 'bg-white text-rose-700 border-rose-100'
+                    }`}
+                  >
+                    {v === 'all' ? '全部' : v === '7d' ? '近 7 天' : '近 30 天'}
+                  </button>
+                ))}
               </div>
-              <p className="text-[10px] font-bold text-rose-900">回忆片段 #{i}</p>
-              <p className="text-[8px] text-rose-400/60">2026.03.2{i}</p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] text-rose-900/60 font-bold w-12">排序</span>
+                {(['newest', 'recent_view'] as const).map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => setSortBy(v)}
+                    className={`px-3 py-1 rounded-full text-[10px] font-bold border transition-all ${
+                      sortBy === v
+                        ? 'bg-rose-400 text-white border-rose-400'
+                        : 'bg-white text-rose-700 border-rose-100'
+                    }`}
+                  >
+                    {v === 'newest' ? '最新' : '最近查看'}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-rose-900/60 font-bold w-12">收藏</span>
+                <button
+                  onClick={() => setFavOnly(!favOnly)}
+                  className={`px-3 py-1 rounded-full text-[10px] font-bold border transition-all flex items-center gap-1 ${
+                    favOnly
+                      ? 'bg-amber-400 text-white border-amber-400'
+                      : 'bg-white text-rose-700 border-rose-100'
+                  }`}
+                >
+                  <Star size={10} fill={favOnly ? 'currentColor' : 'none'} />
+                  仅看收藏
+                </button>
+              </div>
             </div>
-          ))}
-        </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 内容列表 */}
+      <div className="flex-1 overflow-y-auto p-4 pt-3 no-scrollbar">
+        {filteredEntries.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+            <div className="w-16 h-16 rounded-full bg-rose-50 flex items-center justify-center mb-4">
+              <BookOpen size={24} className="text-rose-300" />
+            </div>
+            <p className="text-sm text-rose-900/60 font-bold mb-1">还没有属于你们的羁绊</p>
+            <p className="text-[10px] text-rose-400/60">去首页开始一次约会、小游戏或 Ta 的此刻吧</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredEntries.map((entry, idx) => (
+              <motion.div
+                key={entry.entry_id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: idx * 0.05 }}
+                className="bg-white/70 backdrop-blur-md border border-rose-100/50 rounded-2xl p-4 shadow-sm"
+              >
+                <div className="flex gap-3">
+                  {/* 缩略图占位 */}
+                  <div className="w-16 h-20 rounded-xl bg-rose-50 overflow-hidden flex-shrink-0">
+                    <img
+                      src={`https://picsum.photos/seed/${entry.record_id}/200/260`}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-rose-950 truncate">{entry.title}</p>
+                        {entry.subtitle && (
+                          <p className="text-[10px] text-rose-700/60 mt-0.5 truncate">{entry.subtitle}</p>
+                        )}
+                      </div>
+                      {/* 收藏 */}
+                      <button
+                        onClick={() => onFavorite(entry.entry_id)}
+                        className="w-8 h-8 flex items-center justify-center rounded-full active:scale-90 transition-transform"
+                      >
+                        <Star
+                          size={16}
+                          className={entry.favorited ? 'text-amber-400' : 'text-rose-200'}
+                          fill={entry.favorited ? 'currentColor' : 'none'}
+                        />
+                      </button>
+                    </div>
+                    <p className="text-[9px] text-rose-400/60 mt-1">
+                      {new Date(entry.created_at).toLocaleDateString('zh-CN', {
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                    {/* 带去聊天按钮 */}
+                    <div className="mt-2">
+                      {entry.clue_sent ? (
+                        <div>
+                          <button
+                            disabled
+                            className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-400 cursor-not-allowed"
+                          >
+                            已带去聊天
+                          </button>
+                          <p className="text-[8px] text-gray-400 mt-1 leading-relaxed">
+                            这条线索已经带去过聊天了 · 每段羁绊只能在主聊天里展开一次
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="relative">
+                          <button
+                            onClick={() => {
+                              onTakeToChat(entry);
+                              showToast('已带去聊天，回到主线对话即可展开');
+                            }}
+                            className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-rose-400 to-pink-400 text-white shadow-sm active:scale-95 transition-transform flex items-center gap-1"
+                          >
+                            <Send size={10} />
+                            带去聊天
+                          </button>
+                          {/* 首张卡的一次性引导 tooltip */}
+                          {idx === 0 && !hasShownGuide && (
+                            <motion.div
+                              initial={{ opacity: 0, y: 4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              className="absolute left-0 top-full mt-1 bg-slate-800 text-white text-[9px] px-3 py-1.5 rounded-lg shadow-xl whitespace-nowrap z-10"
+                            >
+                              每条只能带去一次，挑最想和他聊的那张
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setHasShownGuide(true);
+                                }}
+                                className="ml-2 underline text-white/70"
+                              >
+                                知道了
+                              </button>
+                            </motion.div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        )}
       </div>
     </motion.div>
   );
