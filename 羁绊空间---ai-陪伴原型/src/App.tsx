@@ -1630,9 +1630,9 @@ function MomentView({
       initial={{ x: '100%' }}
       animate={{ x: 0 }}
       exit={{ x: '100%' }}
-      className="flex-1 flex flex-col bg-white"
+      className="flex-1 flex flex-col bg-white overflow-hidden"
     >
-      <header className="px-4 pt-14 pb-4 flex items-center justify-between border-b border-slate-50">
+      <header className="px-4 pt-14 pb-4 flex items-center justify-between border-b border-slate-50 shrink-0">
         <button
           onClick={onBack}
           className="w-10 h-10 flex items-center justify-center rounded-full bg-slate-50 active:scale-90 transition-transform"
@@ -1747,19 +1747,7 @@ function MomentView({
             </span>
             <span className="text-[10px] text-slate-400">12h 深度追踪中</span>
           </div>
-          {/* 状态节点进度指示器 */}
-          {statusNodes.length > 1 && (
-            <div className="flex items-center gap-1 px-1">
-              {statusNodes.map((_, i) => (
-                <div
-                  key={i}
-                  className={`flex-1 h-1 rounded-full transition-all ${
-                    i <= currentNodeIndex ? 'bg-pink-400' : 'bg-slate-100'
-                  }`}
-                />
-              ))}
-            </div>
-          )}
+          {/* 进度指示器已删除（用户要求） */}
           {snapshotCount < 3 && (
             <button
               onClick={onRefreshSnapshot}
