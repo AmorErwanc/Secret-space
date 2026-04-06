@@ -3378,11 +3378,14 @@ function DateSheet({
             </button>
           ))}
         </div>
-        {/* 第二行：自定义输入 */}
+        {/* 第二行：自定义输入（互斥：输入自定义 → 清空预设选中） */}
         <input
           type="text"
           value={custom}
-          onChange={(e) => setCustom(e.target.value)}
+          onChange={(e) => {
+            setCustom(e.target.value);
+            if (e.target.value.trim()) setPreset(''); // 互斥：有自定义内容 → 清空预设
+          }}
           placeholder={placeholder}
           className={`w-full px-3 py-2 rounded-full text-[11px] border transition-all ${
             hasCustom
@@ -3450,9 +3453,7 @@ function DateSheet({
                   交给他就好。
                 </p>
               </div>
-              <p className="text-[10px] text-orange-700/50 text-center">
-                他会自动读取最近的状态和记忆来准备这次约会
-              </p>
+              {/* 删除：他会自动读取... */}
             </motion.div>
           ) : (
             <motion.div
@@ -3464,7 +3465,6 @@ function DateSheet({
             >
               <div className="text-center mb-1">
                 <h3 className="text-sm font-bold text-orange-900 mb-1">你说去哪他都会跟着你</h3>
-                <p className="text-[10px] text-orange-700/60">预设和自定义二选一，填了自定义以自定义为准</p>
               </div>
               <OptionGroup
                 label="地点"
