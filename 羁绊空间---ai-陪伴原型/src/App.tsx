@@ -179,6 +179,7 @@ export default function App() {
   const [customAtmosphere, setCustomAtmosphere] = useState('');
   const [customScene, setCustomScene] = useState('');
   const [isPureMode, setIsPureMode] = useState(false);
+  const [isDateReadOnly, setIsDateReadOnly] = useState(false); // 从档案进入的回顾模式
 
   // 游戏
   const [gameRound, setGameRound] = useState(1);
@@ -564,6 +565,8 @@ export default function App() {
                 const target = viewMap[entry.source_module];
                 if (target) {
                   setPreviousView('archive');
+                  // 共度片刻从档案进入 = 回顾模式（只读，记录平铺）
+                  if (entry.source_module === 'date_ready') setIsDateReadOnly(true);
                   setCurrentView(target);
                 }
               }}
@@ -604,12 +607,17 @@ export default function App() {
               scene={selectedScene}
               isPureMode={isPureMode}
               setIsPureMode={setIsPureMode}
+              readOnly={isDateReadOnly}
               onBack={() => {
-                addClue('date_ready', `你和${CHARACTER_NAME}在${selectedPlace}度过了一个${selectedAtmosphere}的${selectedScene}`);
+                if (!isDateReadOnly) {
+                  addClue('date_ready', `你和${CHARACTER_NAME}在${selectedPlace}度过了一个${selectedAtmosphere}的${selectedScene}`);
+                }
+                setIsDateReadOnly(false);
                 goBack();
               }}
               onTakeToChat={() => {
                 sendClueDirect('date_ready');
+                setIsDateReadOnly(false);
                 goBack();
               }}
               showToast={showToast}
@@ -1921,6 +1929,7 @@ interface DateResultViewProps {
   onBack: () => void;
   onTakeToChat: () => void;
   showToast: (msg: string) => void;
+  readOnly?: boolean; // 从羁绊档案进入的回顾模式：全部记录平铺，无输入框
 }
 
 function DateResultView({
@@ -1933,6 +1942,7 @@ function DateResultView({
   onBack,
   onTakeToChat,
   showToast,
+  readOnly = false,
 }: DateResultViewProps) {
   // ----- 本期：后端一次性返回的预设剧情（mock） -----
   // 生产侧 = 后端 LLM 调用一次，返回 {scenes: TimelineItem[]}
@@ -1965,13 +1975,14 @@ function DateResultView({
     []
   );
 
-  const [timeline, setTimeline] = useState<TimelineItem[]>([]);
-  const [cursor, setCursor] = useState(-1); // -1 = 初始空屏，0 开始第一条
-  const [phase, setPhase] = useState<'scripted' | 'free' | 'wrap_up'>('scripted');
+  // readOnly（档案回顾）：所有预设剧情一次性铺开
+  const [timeline, setTimeline] = useState<TimelineItem[]>(readOnly ? scriptedScenes : []);
+  const [cursor, setCursor] = useState(readOnly ? scriptedScenes.length : -1);
+  const [phase, setPhase] = useState<'scripted' | 'free' | 'wrap_up'>(readOnly ? 'wrap_up' : 'scripted');
   const [freeRoundCount, setFreeRoundCount] = useState(0);
   const [userInput, setUserInput] = useState('');
-  const [showGuide, setShowGuide] = useState(true);
-  const [showHistory, setShowHistory] = useState(false);
+  const [showGuide, setShowGuide] = useState(!readOnly);
+  const [showHistory, setShowHistory] = useState(false); // 正常模式：时钟 icon 切换平铺历史
 
   // 首次进入：timeline 为空，第一次点击才 push 第 0 条
   function advanceScripted() {
@@ -2054,17 +2065,24 @@ function DateResultView({
               </p>
             </div>
 
-            {/* 右上：时钟（历史记录）+ 纯净模式眼睛 */}
+            {/* 右上控件 */}
             <div className="pointer-events-auto flex gap-2">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowHistory(true);
-                }}
-                className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/30 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
-              >
-                <Clock size={18} className="text-white" />
-              </button>
+              {/* 时钟 icon：仅正常模式显示，toggle 平铺历史 */}
+              {!readOnly && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowHistory(!showHistory);
+                  }}
+                  className={`w-10 h-10 rounded-full backdrop-blur-md border shadow-sm flex items-center justify-center active:scale-90 transition-all ${
+                    showHistory
+                      ? 'bg-white/50 border-white/60'
+                      : 'bg-white/20 border-white/30'
+                  }`}
+                >
+                  <Clock size={18} className="text-white" />
+                </button>
+              )}
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -2079,8 +2097,53 @@ function DateResultView({
         </div>
       )}
 
-      {/* 内容层（当前显示一条 timeline item） */}
-      {!isPureMode && currentItem && (
+      {/* 内容层：showHistory/readOnly = 平铺所有记录（可滚动）；否则 = 只显示最新一条 */}
+      {!isPureMode && (showHistory || readOnly) && (
+        <div className="absolute inset-0 z-10 pt-24 pb-24 overflow-y-auto no-scrollbar">
+          <div className="px-6 space-y-4 min-h-full flex flex-col justify-end">
+            {timeline.map((item, idx) => (
+              <motion.div
+                key={idx}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: readOnly ? idx * 0.05 : 0 }}
+              >
+                {item.type === 'narration' && (
+                  <p
+                    className="text-center font-serif italic text-[14px] leading-loose tracking-wide py-2"
+                    style={{ color: '#F5E6B8', textShadow: '0 2px 8px rgba(0,0,0,0.4)' }}
+                  >
+                    ✦ {item.text} ✦
+                  </p>
+                )}
+                {item.type === 'dialogue_ta' && (
+                  <div className="bg-white/15 backdrop-blur-xl border border-white/25 rounded-2xl p-3 shadow-xl max-w-[90%]">
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <img
+                        src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&h=100&fit=crop"
+                        className="w-6 h-6 rounded-full object-cover border border-white/40"
+                        referrerPolicy="no-referrer"
+                      />
+                      <span className="text-[11px] font-bold text-white">{CHARACTER_NAME}</span>
+                    </div>
+                    <p className="text-[13px] text-white leading-relaxed">{item.text}</p>
+                  </div>
+                )}
+                {item.type === 'dialogue_user' && (
+                  <div className="flex justify-end">
+                    <div className="bg-pink-400/80 backdrop-blur-xl border border-pink-300/40 rounded-2xl p-3 shadow-xl max-w-[85%]">
+                      <p className="text-[13px] text-white leading-relaxed">{item.text}</p>
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 正常模式 + 非历史 = 只显示最新一条（点击推进） */}
+      {!isPureMode && !showHistory && !readOnly && currentItem && (
         <div className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-end pb-36 px-6">
           <AnimatePresence mode="wait">
             {currentItem.type === 'narration' && (
@@ -2091,10 +2154,7 @@ function DateResultView({
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.5 }}
                 className="text-center font-serif italic text-[15px] leading-loose tracking-wide mb-6"
-                style={{
-                  color: '#F5E6B8',
-                  textShadow: '0 2px 8px rgba(0,0,0,0.4)',
-                }}
+                style={{ color: '#F5E6B8', textShadow: '0 2px 8px rgba(0,0,0,0.4)' }}
               >
                 ✦ {currentItem.text} ✦
               </motion.p>
@@ -2114,7 +2174,7 @@ function DateResultView({
                     className="w-7 h-7 rounded-full object-cover border border-white/40"
                     referrerPolicy="no-referrer"
                   />
-                  <span className="text-xs font-bold text-white">陆沉</span>
+                  <span className="text-xs font-bold text-white">{CHARACTER_NAME}</span>
                 </div>
                 <p className="text-sm text-white leading-relaxed">{currentItem.text}</p>
               </motion.div>
@@ -2135,8 +2195,8 @@ function DateResultView({
         </div>
       )}
 
-      {/* 初次进入引导层（一次性） */}
-      {showGuide && phase === 'scripted' && timeline.length === 0 && !isPureMode && (
+      {/* 初次进入引导层（一次性，仅正常模式） */}
+      {showGuide && !readOnly && phase === 'scripted' && timeline.length === 0 && !isPureMode && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -2156,8 +2216,8 @@ function DateResultView({
         </motion.div>
       )}
 
-      {/* 底部控件（自由交互输入 / 软引导） */}
-      {!isPureMode && phase === 'free' && (
+      {/* 底部控件（自由交互输入），仅正常模式 + 非历史查看 */}
+      {!isPureMode && !readOnly && !showHistory && phase === 'free' && (
         <div
           className="absolute bottom-0 left-0 right-0 z-30 px-4 pb-6 pt-4 bg-gradient-to-t from-black/70 to-transparent"
           onClick={(e) => e.stopPropagation()}
@@ -2187,8 +2247,8 @@ function DateResultView({
         </div>
       )}
 
-      {/* 10 轮结束：软引导条（非强制） */}
-      {!isPureMode && phase === 'wrap_up' && (
+      {/* 10 轮结束：软引导条，仅正常模式 */}
+      {!isPureMode && !readOnly && phase === 'wrap_up' && (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -2215,68 +2275,6 @@ function DateResultView({
           </div>
         </motion.div>
       )}
-
-      {/* 历史记录面板（时钟 icon 打开） */}
-      <AnimatePresence>
-        {showHistory && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShowHistory(false)}
-            className="absolute inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-end"
-          >
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', damping: 28 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-h-[75%] bg-gradient-to-b from-slate-900 to-black rounded-t-3xl p-6 overflow-y-auto no-scrollbar border-t border-white/10"
-            >
-              <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-4" />
-              <div className="flex items-center gap-2 mb-4">
-                <Clock size={16} className="text-white/70" />
-                <h3 className="text-sm font-bold text-white">本场约会 · 全部记录</h3>
-              </div>
-              {timeline.length === 0 ? (
-                <p className="text-white/40 text-xs text-center py-8">还没有开始呢…</p>
-              ) : (
-                <div className="space-y-4">
-                  {timeline.map((item, idx) => (
-                    <div key={idx} className="flex gap-3 items-start">
-                      <div className="mt-0.5 w-6 flex-shrink-0 text-center">
-                        {item.type === 'narration' && <span className="text-amber-300/70 text-sm">✦</span>}
-                        {item.type === 'dialogue_ta' && <span className="text-pink-300/80 text-sm">♡</span>}
-                        {item.type === 'dialogue_user' && <span className="text-sky-300/80 text-sm">◉</span>}
-                      </div>
-                      <div className="flex-1">
-                        {item.type === 'narration' && (
-                          <p className="text-[12px] font-serif italic leading-relaxed" style={{ color: '#F5E6B8' }}>
-                            {item.text}
-                          </p>
-                        )}
-                        {item.type === 'dialogue_ta' && (
-                          <p className="text-[12px] text-white/90 leading-relaxed">
-                            <span className="text-pink-300 font-bold">陆沉：</span>
-                            {item.text}
-                          </p>
-                        )}
-                        {item.type === 'dialogue_user' && (
-                          <p className="text-[12px] text-white/80 leading-relaxed">
-                            <span className="text-sky-300 font-bold">我：</span>
-                            {item.text}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* 纯净全景模式（保留，点屏幕恢复） */}
       {isPureMode && (
