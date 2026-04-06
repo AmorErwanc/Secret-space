@@ -152,7 +152,7 @@ export default function App() {
   const [showPurchaseSheet, setShowPurchaseSheet] = useState(false);
   const [showDateSheet, setShowDateSheet] = useState(false);
   const [showGameSheet, setShowGameSheet] = useState(false);
-  const [showTrackingResult, setShowTrackingResult] = useState(false);
+  const [showTrackingResult, setShowTrackingResult] = useState<number | false>(false); // false = 关闭，number = 查看第几个追踪定格
   const [showDropsPanel, setShowDropsPanel] = useState(false);
   const [showCluesDrawer, setShowCluesDrawer] = useState(false);
   // v1.2: Ta 的世界购买弹窗
@@ -378,8 +378,14 @@ export default function App() {
     const mockData = MOCK_MOMENT_RESPONSES[mockIndexRef.current % MOCK_MOMENT_RESPONSES.length];
     mockIndexRef.current += 1;
 
-    // 拼接状态节点到 timeline
-    setStatusNodes((prev) => [...prev, ...mockData.status_nodes]);
+    // 拼接状态节点到 timeline，并把 currentNodeIndex 跳到新批次起点
+    // 这样 Hero 卡只在新追踪结果产出后才开始流转新的那套状态节点
+    setStatusNodes((prev) => {
+      const newStartIndex = prev.length;
+      // 延迟设置 index，确保 statusNodes 已更新
+      setTimeout(() => setCurrentNodeIndex(newStartIndex), 0);
+      return [...prev, ...mockData.status_nodes];
+    });
     // 收集追踪定格
     setTrackingSnapshots((prev) => [...prev, mockData.snapshot]);
 
@@ -545,7 +551,7 @@ export default function App() {
                 (e) => e.tab === 'ta_moment' && e.tracking_session_id === currentTrackingSessionId
               ).sort((a, b) => b.created_at - a.created_at)}
               onBack={() => setCurrentView('home')}
-              onOpenTracking={() => setShowTrackingResult(true)}
+              onOpenTracking={(idx: number) => setShowTrackingResult(idx)}
               onRefreshSnapshot={() => {
                 if (currentTrackingSessionId && snapshotCount < 3) {
                   generateSnapshot(currentTrackingSessionId);
@@ -746,8 +752,13 @@ export default function App() {
         </AnimatePresence>
 
         <AnimatePresence>
-          {showTrackingResult && (
+          {showTrackingResult !== false && trackingSnapshots[showTrackingResult] && (
             <TrackingResultOverlay
+              snapshot={trackingSnapshots[showTrackingResult]}
+              snapshotIndex={showTrackingResult}
+              archiveSnap={archiveEntries.filter(
+                (e) => e.tab === 'ta_moment' && e.tracking_session_id === currentTrackingSessionId
+              )[showTrackingResult]}
               onClose={() => setShowTrackingResult(false)}
               onTakeToChat={() => {
                 setShowTrackingResult(false);
@@ -1597,7 +1608,7 @@ function MomentView({
   trackingSnapshots: TrackingSnapshot[];
   archiveSnapshots: ArchiveEntry[];
   onBack: () => void;
-  onOpenTracking: () => void;
+  onOpenTracking: (snapshotIdx: number) => void;
   onRefreshSnapshot: () => void;
 }) {
   const node = statusNodes[currentNodeIndex] || null;
@@ -1616,9 +1627,10 @@ function MomentView({
   // 心跳动效速率（BPM → ms/跳）
   const heartbeatDuration = displayHR > 0 ? 60000 / displayHR / 1000 : 0.8;
 
-  // 状态节点自动切换（原型：每 30s 切一个）
+  // 状态节点自动切换（原型：每 30s 切一个，到当前批次末尾就停）
   useEffect(() => {
     if (statusNodes.length <= 1) return;
+    if (currentNodeIndex >= statusNodes.length - 1) return; // 已到末尾
     const t = setInterval(() => {
       setCurrentNodeIndex(Math.min(currentNodeIndex + 1, statusNodes.length - 1));
     }, 30000);
@@ -1789,7 +1801,7 @@ function MomentView({
                   />
                   <motion.div
                     whileTap={{ scale: 0.98 }}
-                    onClick={onOpenTracking}
+                    onClick={() => onOpenTracking(idx)}
                     className="flex-1 bg-white rounded-2xl p-3 flex gap-3 border border-pink-300 shadow-md shadow-pink-100 cursor-pointer relative"
                   >
                     {idx === 0 && (
@@ -3515,69 +3527,150 @@ function TaWorldPurchaseSheet({
 // ============================================================
 // TrackingResultOverlay — 深度追踪结果浮层
 // ============================================================
-function TrackingResultOverlay({ onClose, onTakeToChat }: { onClose: () => void; onTakeToChat: () => void }) {
+// ============================================================
+// TrackingResultOverlay — 深度追踪结果页（v1.2 恢复 legacy 拍立得风格 + 扩充）
+// ============================================================
+function TrackingResultOverlay({
+  snapshot,
+  snapshotIndex,
+  archiveSnap,
+  onClose,
+  onTakeToChat,
+}: {
+  snapshot: TrackingSnapshot;
+  snapshotIndex: number;
+  archiveSnap?: ArchiveEntry;
+  onClose: () => void;
+  onTakeToChat: () => void;
+}) {
+  const captureTime = archiveSnap
+    ? new Date(archiveSnap.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    : snapshot.belongings.split('、')[0] ? '14:25' : '14:25';
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="absolute inset-0 z-[250] bg-black/50 backdrop-blur-sm flex items-center justify-center px-6"
-      onClick={onClose}
+      className="absolute inset-0 z-[250] flex flex-col items-center justify-center p-6 overflow-y-auto no-scrollbar backdrop-blur-2xl bg-white/50"
     >
-      <motion.div
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.9, opacity: 0 }}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl"
-      >
-        <div className="relative h-44">
-          <img
-            src="https://picsum.photos/seed/tracking1/600/400"
-            className="w-full h-full object-cover"
-            referrerPolicy="no-referrer"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-          <button
-            onClick={onClose}
-            className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-full bg-black/40 backdrop-blur-sm"
-          >
-            <X size={14} className="text-white" />
-          </button>
-          <div className="absolute bottom-3 left-4 text-white">
-            <p className="text-[10px] opacity-80">12:30 · 私人画室</p>
-            <p className="text-sm font-bold">陆沉正在为一幅画忙碌</p>
+      <div className="w-full max-w-sm flex flex-col items-center space-y-6">
+        {/* 1. 拍立得私密快照（legacy 风格：白色边框 + 微倾斜 + spring 动画） */}
+        <motion.div
+          initial={{ y: 40, opacity: 0, rotate: 0 }}
+          animate={{ y: 0, opacity: 1, rotate: -2 }}
+          transition={{ type: 'spring', damping: 15 }}
+          className="bg-white shadow-2xl rounded-sm p-3 pb-12 relative w-full aspect-[4/5] max-w-[280px]"
+        >
+          <div className="w-full h-full bg-slate-100 rounded-sm overflow-hidden relative">
+            <img
+              src={`https://picsum.photos/seed/tracking${snapshotIndex + 1}/600/800`}
+              className="w-full h-full object-cover"
+              referrerPolicy="no-referrer"
+            />
+            {/* 内嵌心声气泡 */}
+            <motion.div
+              initial={{ scale: 0, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ delay: 0.5 }}
+              className="absolute bottom-4 left-4 right-4 bg-white/90 backdrop-blur-sm border border-pink-50 rounded-lg p-2.5 shadow-sm"
+            >
+              <p className="text-[11px] text-purple-900 leading-relaxed font-medium italic">
+                "{snapshot.inner_voice.split('\n')[0]}"
+              </p>
+            </motion.div>
           </div>
-        </div>
+        </motion.div>
 
-        <div className="p-5 space-y-3">
-          <p className="text-[12px] text-slate-700 leading-relaxed">
-            他独自坐在画架前很久了，旁边那杯咖啡已经凉透。画布的一角好像藏着某个人的轮廓，
-            你看不太清，但那个发型……怎么有点像你。
+        {/* 2. 追踪档案信息卡（legacy 风格保留 + 字段扩充） */}
+        <motion.div
+          initial={{ y: 20, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ delay: 0.3 }}
+          className="bg-white/80 backdrop-blur-md rounded-2xl p-5 shadow-sm border border-slate-100 w-full space-y-3"
+        >
+          <div className="grid grid-cols-1 gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-6 h-6 rounded-full bg-purple-50 flex items-center justify-center text-purple-400">
+                <Activity size={14} />
+              </div>
+              <p className="text-xs text-slate-700">
+                <span className="font-bold">现在在做什么：</span>{snapshot.activity_detail}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-6 h-6 rounded-full bg-purple-50 flex items-center justify-center text-purple-400">
+                <MapPin size={14} />
+              </div>
+              <p className="text-xs text-slate-700">
+                <span className="font-bold">所处环境：</span>{snapshot.environment}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-6 h-6 rounded-full bg-purple-50 flex items-center justify-center text-purple-400">
+                <Briefcase size={14} />
+              </div>
+              <p className="text-xs text-slate-700">
+                <span className="font-bold">随身物品：</span>{snapshot.belongings}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-6 h-6 rounded-full bg-purple-50 flex items-center justify-center text-purple-400">
+                <Clock size={14} />
+              </div>
+              <p className="text-xs text-slate-700">
+                <span className="font-bold">捕获时间：</span>{captureTime}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-6 h-6 rounded-full bg-pink-50 flex items-center justify-center text-pink-400">
+                <Heart size={14} />
+              </div>
+              <p className="text-xs text-slate-700">
+                <span className="font-bold">此刻心率：</span>{snapshot.heart_rate} BPM
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-6 h-6 rounded-full bg-rose-50 flex items-center justify-center text-rose-400">
+                <Search size={14} />
+              </div>
+              <p className="text-xs text-rose-700 font-medium">
+                <span className="font-bold">隐藏细节：</span>{snapshot.hidden_detail}
+              </p>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* 3. 此刻心声（展开版，3-5 句） */}
+        <motion.div
+          initial={{ y: 20, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ delay: 0.5 }}
+          className="bg-purple-50/80 backdrop-blur-md rounded-2xl p-5 shadow-sm border border-purple-100/50 w-full"
+        >
+          <p className="text-[10px] text-purple-400 font-bold mb-2">📝 此刻他的心声</p>
+          <p className="text-[12px] text-purple-900 leading-loose italic whitespace-pre-line">
+            {snapshot.inner_voice}
           </p>
-          <div className="flex gap-2 flex-wrap">
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-100 text-purple-600 font-bold">
-              #专注
-            </span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-pink-100 text-pink-600 font-bold">
-              #私密
-            </span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-600 font-bold">
-              #有你的痕迹
-            </span>
-          </div>
-        </div>
+        </motion.div>
 
-        <div className="p-4 pt-0">
+        {/* 4. 底部操作 */}
+        <div className="w-full space-y-3 pt-2">
           <button
             onClick={onTakeToChat}
-            className="w-full py-3 bg-gradient-to-r from-pink-400 to-rose-400 text-white text-xs font-bold rounded-full shadow-md active:scale-95 transition-transform flex items-center justify-center gap-2"
+            className="w-full py-4 bg-gradient-to-r from-purple-400 to-pink-400 text-white font-bold rounded-2xl shadow-lg shadow-pink-200/50 active:scale-95 transition-transform flex items-center justify-center gap-2"
           >
-            <Send size={12} />
+            <MessageCircle size={18} />
             带去聊天
           </button>
+          <button
+            onClick={onClose}
+            className="w-full py-2 text-slate-400 text-sm font-medium active:opacity-60 transition-opacity"
+          >
+            收起追踪记录
+          </button>
         </div>
-      </motion.div>
+      </div>
     </motion.div>
   );
 }
