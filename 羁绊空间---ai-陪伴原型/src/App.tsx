@@ -2391,8 +2391,50 @@ function DateResultView({
 }
 
 // ============================================================
-// GameView — 真心话大冒险
+// GameView — 真心话大冒险（v1.2 重写：固定题库 + 70%用户赢 + 招呼语 + 分段展现 + 心动值）
 // ============================================================
+const QUESTION_POOL = [
+  '你最后一次偷偷想一个人是什么时候？',
+  '如果明天是世界末日你会去找谁？',
+  '你手机相册里存的最多的人是谁？',
+  '说一件你从来没告诉过别人的事。',
+  '你有没有在深夜偷偷看过谁的朋友圈？',
+  '你觉得我们之间最让你心动的一个瞬间是？',
+  '你最近一次哭是因为什么？',
+  '如果可以读心术一次，你想读谁的？',
+  '你删过对我发的消息吗？删了什么？',
+  '说一个你对我撒过的谎。',
+  '你有没有为一个人改变过什么习惯？',
+  '你最想和我一起做但还没做过的事是什么？',
+  '你会因为什么事情吃醋？',
+  '你最近的搜索记录里有没有和我相关的？',
+  '如果我消失一个星期你会怎么办？',
+];
+
+// 角色回复 mock 池（分段格式，用 \n 分隔，前端依次展现）
+const TA_RESPONSE_POOL = [
+  '这个问题啊...\n嗯...\n其实就是昨天晚上。\n别问是谁，你心里清楚。',
+  '你真的要我说吗？\n好吧...\n大概是你吧。\n别得意。',
+  '我不太想回答这个。\n但是...\n如果是你问的话。\n那就是你。',
+  '哈，这个问题有意思。\n让我想想...\n想好了。\n但我不说，你猜。',
+  '说实话有点不好意思。\n因为答案太明显了。\n你要是还猜不到的话...\n那你也太迟钝了吧。',
+  '你先回答我才回答。\n开玩笑的。\n其实...\n算了不说了。',
+];
+
+// 角色对用户回答的反应 mock 池
+const TA_REACTION_POOL = [
+  '你居然也是？\n那我们是不是...\n在同一个时间想着彼此？',
+  '原来是这样...\n感觉又了解你一点了。\n不过我更好奇的是...\n你说这话的时候是什么表情。',
+  '嗯...\n谢谢你告诉我。\n这种话...\n大概只有你会对我说吧。',
+  '等一下，让我消化一下。\n你说得太真了。\n我心跳有点快。',
+];
+
+const TA_GREETING_POOL = [
+  '来吧，今天我可不会让你的。\n不过...输了也没关系。\n反正你想知道什么我都会告诉你。',
+  '准备好了吗？\n今天的问题可能会有点刺激。\n但我不会说谎的。',
+  '又来了。\n说实话每次和你玩这个...\n心跳都会比平时快一点。',
+];
+
 interface GameViewProps {
   onBack: () => void;
   gameRound: number;
@@ -2452,6 +2494,161 @@ function GameView({
   onFinish,
   showToast,
 }: GameViewProps) {
+  // 已使用的题目索引（避免重复抽取）
+  const [usedQuestions, setUsedQuestions] = useState<Set<number>>(new Set());
+  // 招呼语阶段
+  const [showGreeting, setShowGreeting] = useState(true);
+  // 心动值（0-100）
+  const [intimacy, setIntimacy] = useState(0);
+  // 分段展现：当前正在逐段显示的文本段
+  const [displaySegments, setDisplaySegments] = useState<string[]>([]);
+  // 角色反应 emoji
+  const reactionEmojis = ['😳', '🫣', '😏', '❤️', '🥺', '😤'];
+  const [taReactionEmoji, setTaReactionEmoji] = useState('');
+  // 是否等待角色回复中（显示 loading）
+  const [isWaitingTaReply, setIsWaitingTaReply] = useState(false);
+  // 谁赢了这轮（用于决定交互流程）
+  const [roundWinner, setRoundWinner] = useState<'ta' | 'me' | null>(null);
+  // 是否在展示抽牌动画
+  const [isDrawing, setIsDrawing] = useState(false);
+  // 是否显示用户输入框
+  const [showUserInput, setShowUserInput] = useState(false);
+
+  // 从题库随机抽一个未用过的题
+  function drawQuestion(): string {
+    const available = QUESTION_POOL.map((q, i) => ({ q, i })).filter(({ i }) => !usedQuestions.has(i));
+    if (available.length === 0) return '你心里现在在想什么？';
+    const pick = available[Math.floor(Math.random() * available.length)];
+    setUsedQuestions((prev) => new Set(prev).add(pick.i));
+    return pick.q;
+  }
+
+  // 模拟角色回复（分段展现）
+  function showTaResponse(fullResponse: string, callback?: () => void) {
+    const segs = fullResponse.split('\n').filter((s) => s.trim());
+    setDisplaySegments([]);
+    setIsWaitingTaReply(true);
+    // 随机 emoji 反应
+    setTaReactionEmoji(reactionEmojis[Math.floor(Math.random() * reactionEmojis.length)]);
+
+    // 模拟 1s 后开始逐段展现
+    setTimeout(() => {
+      setIsWaitingTaReply(false);
+      segs.forEach((seg, i) => {
+        setTimeout(() => {
+          setDisplaySegments((prev) => [...prev, seg]);
+          setCurrentDialogue(seg);
+          if (i === segs.length - 1 && callback) {
+            setTimeout(callback, 1500);
+          }
+        }, i * 1000);
+      });
+    }, 1000);
+  }
+
+  // 骰子投掷（用户 70% 赢）
+  function rollDice() {
+    setIsDiceSpinning(true);
+    setGameState('dealing');
+    setDisplaySegments([]);
+    setShowUserInput(false);
+
+    setTimeout(() => {
+      setIsDiceSpinning(false);
+      // 70% 用户赢：先决定谁赢，再生成合理的骰子点数
+      const userWins = Math.random() < 0.7;
+      let tDice: number, mDice: number;
+      if (userWins) {
+        mDice = Math.floor(Math.random() * 4) + 3; // 3-6
+        tDice = Math.floor(Math.random() * (mDice - 1)) + 1; // 1 ~ mDice-1
+      } else {
+        tDice = Math.floor(Math.random() * 4) + 3;
+        mDice = Math.floor(Math.random() * (tDice - 1)) + 1;
+      }
+      setTaDice(tDice);
+      setMyDice(mDice);
+      const winner = userWins ? 'me' : 'ta';
+      setGameWinner(winner);
+      setRoundWinner(winner);
+      setShowEmojiFeedback(true);
+      setIntimacy((prev) => Math.min(100, prev + 8 + Math.floor(Math.random() * 8)));
+
+      setTimeout(() => {
+        setShowEmojiFeedback(false);
+        const question = drawQuestion();
+        setCurrentQuestion(question);
+
+        if (winner === 'me') {
+          // 用户赢 → 展示牌组让用户抽取
+          setActiveSpeaker(null);
+          setCardPosition('center');
+          setIsDrawing(false);
+          setGameState('answering'); // 等待用户点击抽牌
+        } else {
+          // 角色赢 → 角色抽取动画
+          setActiveSpeaker('ta');
+          setCurrentDialogue('让我来抽一个...');
+          setCardPosition('center');
+          setIsDrawing(true);
+          setTimeout(() => {
+            setIsDrawing(false);
+            setCardPosition('bottom'); // 问题飞向用户
+            setGameState('answering');
+            setActiveSpeaker('ta');
+            setCurrentDialogue('回答这个吧。');
+            // 显示用户输入框
+            setTimeout(() => setShowUserInput(true), 800);
+          }, 1500);
+        }
+      }, 1500);
+    }, 1200);
+  }
+
+  // 用户点击抽牌（用户赢的情况）
+  function userDrawCard() {
+    setIsDrawing(true);
+    setTimeout(() => {
+      setIsDrawing(false);
+      setCardPosition('top'); // 问题飞向角色
+      setActiveSpeaker('ta');
+      // 模拟角色回答（mock）
+      const response = TA_RESPONSE_POOL[gameRound % TA_RESPONSE_POOL.length];
+      showTaResponse(response, () => advanceRound());
+    }, 1000);
+  }
+
+  // 用户提交回答（角色赢的情况）
+  function submitUserAnswer() {
+    if (!userAnswer.trim()) return;
+    setActiveSpeaker('me');
+    setCurrentDialogue(userAnswer);
+    setShowUserInput(false);
+    setUserAnswer('');
+
+    // 模拟角色对用户回答的反应
+    setTimeout(() => {
+      setActiveSpeaker('ta');
+      const reaction = TA_REACTION_POOL[gameRound % TA_REACTION_POOL.length];
+      showTaResponse(reaction, () => advanceRound());
+    }, 1200);
+  }
+
+  // 推进到下一轮
+  function advanceRound() {
+    if (gameRound >= 5) {
+      onFinish();
+    } else {
+      setGameRound(gameRound + 1);
+      setGameState('rolling');
+      setActiveSpeaker('ta');
+      setCurrentDialogue('下一轮！');
+      setCardPosition('center');
+      setGameWinner(null);
+      setRoundWinner(null);
+      setDisplaySegments([]);
+    }
+  }
+
   return (
     <motion.div
       key="game_truth_or_dare"
@@ -2460,12 +2657,12 @@ function GameView({
       exit={{ opacity: 0 }}
       className="relative w-full h-full flex-1 overflow-hidden flex flex-col"
     >
-      {/* 梦幻背景 */}
+      {/* 梦幻背景（保留原版） */}
       <div className="absolute inset-0 bg-gradient-to-br from-amber-50/50 via-rose-50/50 to-purple-100/50 -z-10" />
       <div className="absolute top-1/4 -left-20 w-64 h-64 bg-pink-200/30 rounded-full blur-3xl" />
       <div className="absolute bottom-1/4 -right-20 w-64 h-64 bg-purple-200/30 rounded-full blur-3xl" />
 
-      {/* 爱心粒子 */}
+      {/* 爱心粒子（保留原版） */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         {[...Array(12)].map((_, i) => (
           <div
@@ -2498,18 +2695,28 @@ function GameView({
           </span>
         </div>
 
-        <button
-          onClick={() => showToast('正在调取历史对局记录...')}
-          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/40 backdrop-blur-xl border border-white/40 shadow-sm active:scale-90 transition-transform"
-        >
-          <Clock size={20} className="text-slate-500" />
-        </button>
+        <div className="w-10" />
       </header>
 
+      {/* 心动值累积条 */}
+      <div className="absolute top-28 left-6 right-6 z-40">
+        <div className="flex items-center gap-2">
+          <span className="text-[9px] text-rose-400 font-bold">❤️</span>
+          <div className="flex-1 h-1.5 bg-white/40 rounded-full overflow-hidden backdrop-blur-sm">
+            <motion.div
+              animate={{ width: `${intimacy}%` }}
+              transition={{ duration: 0.5 }}
+              className="h-full bg-gradient-to-r from-rose-400 to-pink-400 rounded-full"
+            />
+          </div>
+          <span className="text-[9px] text-rose-400/70 font-bold">{intimacy}%</span>
+        </div>
+      </div>
+
       {/* 游戏主舞台 */}
-      <div className="flex-1 relative flex flex-col pt-24 pb-32">
-        {/* 上半区 (Ta 的对峙区) */}
-        <div className="flex-1 flex flex-col items-center justify-start pt-10 relative">
+      <div className="flex-1 relative flex flex-col pt-32 pb-32">
+        {/* 上半区 (Ta) */}
+        <div className="flex-1 flex flex-col items-center justify-start pt-6 relative">
           <div className="relative">
             <div className="w-20 h-20 rounded-full border-4 border-white/60 shadow-xl overflow-hidden backdrop-blur-md">
               <img
@@ -2519,105 +2726,113 @@ function GameView({
               />
             </div>
 
-            {/* Ta 的情绪反馈 */}
+            {/* Ta 情绪反馈 */}
             <AnimatePresence>
               {showEmojiFeedback && (
-                <div
-                  className={`absolute -top-12 left-1/2 -translate-x-1/2 text-4xl ${
-                    gameWinner === 'ta' ? 'animate-scale-up-bounce' : 'animate-shake-fade'
-                  }`}
-                >
+                <div className={`absolute -top-12 left-1/2 -translate-x-1/2 text-4xl ${gameWinner === 'ta' ? 'animate-scale-up-bounce' : 'animate-shake-fade'}`}>
                   {gameWinner === 'ta' ? '✨' : '💦'}
                 </div>
               )}
             </AnimatePresence>
 
-            {/* Ta 的骰子 */}
-            <div
-              className={`absolute -bottom-2 -right-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl ${
-                isDiceSpinning ? 'animate-spin-fast' : ''
-              }`}
-            >
-              {isDiceSpinning ? '🎲' : (
-                <>
-                  {taDice === 1 && '⚀'}
-                  {taDice === 2 && '⚁'}
-                  {taDice === 3 && '⚂'}
-                  {taDice === 4 && '⚃'}
-                  {taDice === 5 && '⚄'}
-                  {taDice === 6 && '⚅'}
-                </>
-              )}
+            {/* Ta 反应 emoji（回复时显示） */}
+            {taReactionEmoji && displaySegments.length > 0 && (
+              <motion.div
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                className="absolute -top-8 -right-4 text-2xl"
+              >
+                {taReactionEmoji}
+              </motion.div>
+            )}
+
+            {/* Ta 骰子 */}
+            <div className={`absolute -bottom-2 -right-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl ${isDiceSpinning ? 'animate-spin-fast' : ''}`}>
+              {isDiceSpinning ? '🎲' : ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][taDice] || '⚅'}
             </div>
           </div>
 
-          {/* Ta 的实时气泡 */}
+          {/* Ta 气泡（分段展现） */}
           <AnimatePresence>
             {activeSpeaker === 'ta' && (
               <motion.div
                 initial={{ opacity: 0, y: 10, scale: 0.9 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 10, scale: 0.9 }}
-                className="absolute top-32 z-20 bg-white/50 backdrop-blur-xl shadow-xl shadow-rose-100/30 rounded-2xl p-4 max-w-[80%] border border-white/60"
+                className="absolute top-28 z-20 bg-white/50 backdrop-blur-xl shadow-xl shadow-rose-100/30 rounded-2xl p-4 max-w-[80%] border border-white/60"
               >
-                <div className="flex items-start gap-3">
-                  <div className="mt-1 flex gap-0.5 items-center shrink-0">
+                {isWaitingTaReply ? (
+                  <div className="flex gap-0.5 items-center px-2">
                     {[1, 2, 3].map((i) => (
-                      <motion.div
-                        key={i}
-                        animate={{ height: [4, 12, 4] }}
-                        transition={{ duration: 0.5, repeat: Infinity, delay: i * 0.1 }}
-                        className="w-0.5 bg-rose-400 rounded-full"
-                      />
+                      <motion.div key={i} animate={{ height: [4, 12, 4] }} transition={{ duration: 0.5, repeat: Infinity, delay: i * 0.1 }} className="w-0.5 bg-rose-400 rounded-full" />
                     ))}
                   </div>
-                  <p className="text-sm text-slate-700 leading-relaxed font-medium">
-                    {currentDialogue}
-                  </p>
-                </div>
+                ) : displaySegments.length > 0 ? (
+                  <div className="space-y-1">
+                    {displaySegments.map((seg, i) => (
+                      <motion.p key={i} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-slate-700 leading-relaxed font-medium">
+                        {seg}
+                      </motion.p>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-slate-700 leading-relaxed font-medium">{currentDialogue}</p>
+                )}
                 <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-white/50 backdrop-blur-xl rotate-45 border-l border-t border-white/60" />
               </motion.div>
             )}
           </AnimatePresence>
         </div>
 
-        {/* 桌面中轴线 (发牌区) */}
+        {/* 中轴线 (牌组/抽牌区) */}
         <div className="h-40 relative flex items-center justify-center z-30">
           <AnimatePresence>
-            {gameState !== 'rolling' && (
+            {gameState !== 'rolling' && !showGreeting && (
               <motion.div
                 initial={{ scale: 0, opacity: 0, y: 0 }}
                 animate={{
-                  scale: 1,
-                  opacity: 1,
+                  scale: 1, opacity: 1,
                   y: cardPosition === 'top' ? -150 : cardPosition === 'bottom' ? 150 : 0,
                   rotate: cardPosition === 'center' ? 0 : cardPosition === 'top' ? -5 : 5,
                 }}
                 transition={{ type: 'spring', damping: 20, stiffness: 100 }}
+                onClick={() => {
+                  // 用户赢且牌在中央 → 点击抽取
+                  if (roundWinner === 'me' && cardPosition === 'center' && !isDrawing) {
+                    userDrawCard();
+                  }
+                }}
                 className={`w-56 h-36 bg-white/60 backdrop-blur-xl border border-white/60 rounded-3xl shadow-2xl p-6 flex flex-col items-center justify-center text-center relative overflow-hidden ${
-                  gameState === 'dealing' && cardPosition === 'top'
-                    ? 'animate-card-fly-ta'
-                    : gameState === 'dealing' && cardPosition === 'bottom'
-                    ? 'animate-card-fly-me'
-                    : ''
+                  roundWinner === 'me' && cardPosition === 'center' && !isDrawing ? 'cursor-pointer active:scale-95 transition-transform' : ''
                 }`}
               >
                 <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-rose-300 to-purple-300" />
-                <Sparkles size={16} className="text-rose-300 mb-3" />
-                <p className="text-slate-700 font-bold text-sm leading-relaxed">
-                  {currentQuestion}
-                </p>
-                <div className="absolute bottom-3 right-4 opacity-10">
-                  <Gamepad2 size={40} />
-                </div>
+                {isDrawing ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
+                      <Sparkles size={24} className="text-rose-400" />
+                    </motion.div>
+                    <p className="text-slate-500 text-xs">{roundWinner === 'ta' ? 'Ta 正在抽取...' : '抽取中...'}</p>
+                  </div>
+                ) : cardPosition === 'center' && roundWinner === 'me' ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <Sparkles size={20} className="text-rose-300" />
+                    <p className="text-slate-500 text-xs font-bold">点击抽取问题</p>
+                  </div>
+                ) : (
+                  <>
+                    <Sparkles size={16} className="text-rose-300 mb-3" />
+                    <p className="text-slate-700 font-bold text-sm leading-relaxed">{currentQuestion}</p>
+                  </>
+                )}
+                <div className="absolute bottom-3 right-4 opacity-10"><Gamepad2 size={40} /></div>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
 
-        {/* 下半区 (我的对峙区) */}
+        {/* 下半区 (我) */}
         <div className="flex-1 flex flex-col items-center justify-end pb-10 relative">
-          {/* 我的实时气泡 */}
           <AnimatePresence>
             {activeSpeaker === 'me' && (
               <motion.div
@@ -2626,9 +2841,7 @@ function GameView({
                 exit={{ opacity: 0, y: -10, scale: 0.9 }}
                 className="absolute bottom-32 z-20 bg-white/50 backdrop-blur-xl shadow-xl shadow-rose-100/30 rounded-2xl p-4 max-w-[80%] border border-white/60"
               >
-                <p className="text-sm text-slate-700 leading-relaxed font-medium">
-                  {currentDialogue}
-                </p>
+                <p className="text-sm text-slate-700 leading-relaxed font-medium">{currentDialogue}</p>
                 <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-white/50 backdrop-blur-xl rotate-45 border-r border-b border-white/60" />
               </motion.div>
             )}
@@ -2636,42 +2849,17 @@ function GameView({
 
           <div className="relative">
             <div className="w-20 h-20 rounded-full border-4 border-white/60 shadow-xl overflow-hidden backdrop-blur-md">
-              <img
-                src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&h=200&fit=crop"
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
+              <img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&h=200&fit=crop" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
             </div>
-
-            {/* 我的情绪反馈 */}
             <AnimatePresence>
               {showEmojiFeedback && (
-                <div
-                  className={`absolute -top-12 left-1/2 -translate-x-1/2 text-4xl ${
-                    gameWinner === 'me' ? 'animate-scale-up-bounce' : 'animate-shake-fade'
-                  }`}
-                >
+                <div className={`absolute -top-12 left-1/2 -translate-x-1/2 text-4xl ${gameWinner === 'me' ? 'animate-scale-up-bounce' : 'animate-shake-fade'}`}>
                   {gameWinner === 'me' ? '✨' : '💦'}
                 </div>
               )}
             </AnimatePresence>
-
-            {/* 我的骰子 */}
-            <div
-              className={`absolute -top-2 -left-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl ${
-                isDiceSpinning ? 'animate-spin-fast' : ''
-              }`}
-            >
-              {isDiceSpinning ? '🎲' : (
-                <>
-                  {myDice === 1 && '⚀'}
-                  {myDice === 2 && '⚁'}
-                  {myDice === 3 && '⚂'}
-                  {myDice === 4 && '⚃'}
-                  {myDice === 5 && '⚄'}
-                  {myDice === 6 && '⚅'}
-                </>
-              )}
+            <div className={`absolute -top-2 -left-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl ${isDiceSpinning ? 'animate-spin-fast' : ''}`}>
+              {isDiceSpinning ? '🎲' : ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][myDice] || '⚁'}
             </div>
           </div>
         </div>
@@ -2679,51 +2867,42 @@ function GameView({
         {/* 操作控制台 */}
         <div className="absolute bottom-0 left-0 w-full z-[60] p-6 bg-gradient-to-t from-white/80 via-white/40 to-transparent backdrop-blur-sm">
           <AnimatePresence mode="wait">
-            {gameState === 'rolling' ? (
+            {showGreeting ? (
+              <motion.button
+                key="start"
+                initial={{ y: 20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 20, opacity: 0 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  // 显示招呼语 → 然后进入掷骰子
+                  const greeting = TA_GREETING_POOL[Math.floor(Math.random() * TA_GREETING_POOL.length)];
+                  setActiveSpeaker('ta');
+                  showTaResponse(greeting, () => {
+                    setShowGreeting(false);
+                    setDisplaySegments([]);
+                    setTaReactionEmoji('');
+                  });
+                }}
+                className="w-full h-14 bg-[#FF69B4] text-white font-black text-lg rounded-full shadow-xl shadow-rose-200 active:scale-95 transition-all flex items-center justify-center gap-3"
+              >
+                <Gamepad2 size={24} />
+                开始游戏
+              </motion.button>
+            ) : gameState === 'rolling' ? (
               <motion.button
                 key="roll"
                 initial={{ y: 20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: 20, opacity: 0 }}
                 whileTap={{ scale: 0.95 }}
-                onClick={() => {
-                  setIsDiceSpinning(true);
-                  setGameState('dealing');
-
-                  setTimeout(() => {
-                    setIsDiceSpinning(false);
-                    const tDice = Math.floor(Math.random() * 6) + 1;
-                    const mDice = Math.floor(Math.random() * 6) + 1;
-                    setTaDice(tDice);
-                    setMyDice(mDice);
-
-                    const winner = tDice >= mDice ? 'ta' : 'me';
-                    setGameWinner(winner);
-                    setShowEmojiFeedback(true);
-
-                    setTimeout(() => {
-                      setShowEmojiFeedback(false);
-                      if (winner === 'ta') {
-                        setActiveSpeaker('ta');
-                        setCurrentDialogue('既然我赢了，那就选真心话吧。');
-                        setCardPosition('bottom');
-                        setGameState('answering');
-                      } else {
-                        setActiveSpeaker('me');
-                        setCurrentDialogue('我赢了！我要问你一个问题。');
-                        setCardPosition('top');
-                        setGameState('answering');
-                        setCurrentQuestion('你最喜欢的季节是什么？');
-                      }
-                    }, 1500);
-                  }, 1200);
-                }}
+                onClick={rollDice}
                 className="w-full h-14 bg-[#FF69B4] text-white font-black text-lg rounded-full shadow-xl shadow-rose-200 active:scale-95 transition-all flex items-center justify-center gap-3"
               >
                 <Zap size={24} className="fill-white" />
                 摇骰子！
               </motion.button>
-            ) : (
+            ) : showUserInput ? (
               <motion.div
                 key="input"
                 initial={{ y: 20, opacity: 0 }}
@@ -2736,45 +2915,26 @@ function GameView({
                     type="text"
                     value={userAnswer}
                     onChange={(e) => setUserAnswer(e.target.value)}
-                    placeholder={cardPosition === 'bottom' ? '输入你的真心话回答...' : '输入你的追问...'}
+                    onKeyDown={(e) => e.key === 'Enter' && submitUserAnswer()}
+                    placeholder="输入你的真心话回答..."
                     className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400 px-2"
                   />
                 </div>
                 <button
-                  onClick={() => {
-                    if (!userAnswer) return;
-                    setActiveSpeaker('me');
-                    setCurrentDialogue(userAnswer);
-                    setUserAnswer('');
-                    setGameState('reacting');
-
-                    setTimeout(() => {
-                      setActiveSpeaker('ta');
-                      if (cardPosition === 'bottom') {
-                        setCurrentDialogue('原来是这样... 感觉更了解你一点了。');
-                      } else {
-                        setCurrentDialogue('我最喜欢的季节是秋天，因为那时候的阳光最温柔。');
-                      }
-
-                      setTimeout(() => {
-                        if (gameRound >= 3) {
-                          // 最后一轮：交给异步流程进入结算
-                          onFinish();
-                        } else {
-                          setGameState('rolling');
-                          setGameRound(gameRound + 1);
-                          setActiveSpeaker('ta');
-                          setCurrentDialogue('下一轮开始咯，准备好！');
-                          setCardPosition('center');
-                          setGameWinner(null);
-                        }
-                      }, 3000);
-                    }, 2000);
-                  }}
+                  onClick={submitUserAnswer}
                   className="w-12 h-12 rounded-full bg-[#FF69B4] text-white flex items-center justify-center shadow-lg active:scale-90 transition-transform"
                 >
                   <Send size={20} />
                 </button>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="waiting"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="text-center text-[10px] text-slate-400 py-4"
+              >
+                {roundWinner === 'me' && cardPosition === 'center' ? '点击上方牌组抽取问题' : ''}
               </motion.div>
             )}
           </AnimatePresence>

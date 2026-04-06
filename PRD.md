@@ -355,20 +355,39 @@ NewDropBar 冒出 teaser + 红点徽章
 
 ---
 
-### 3.7 小游戏 · 真心话大冒险（GameView + GameSettlementView）
+### 3.7 小游戏 · 真心话大冒险（GameView + GameSettlementView）· v1.2 重写
 
-**两段异步流程**：
-1. 首页卡 → GameSheet 确认 → `startJob('game_scene')` → GenerationLoadingView → Drop(game_scene_ready) → GameView
-2. 对局完成，点「查看结算」 → `startJob('game_settlement')` → GenerationLoadingView → Drop(game_settlement_ready) → GameSettlementView（羁绊票根）
+**流程**：
+```
+GameSheet 确认（15 造梦豆）→ startJob('game_scene') → loading → GameView
+  ↓
+请求 1：角色招呼语（文字 + TTS）
+  ↓
+用户点击「开始掷骰子」→ 5 轮循环：
+  骰子动画 → 判定胜负（用户 70% 赢）
+  ├── 用户赢 → 中央牌组出现 → 用户点击抽取 → 问题飞向角色 → 请求 N：角色回答
+  └── 角色赢 → 牌组显示"Ta 正在抽取..." → 问题飞向用户 → 用户输入回答 → 请求 N：角色回复
+  ↓
+5 轮结束 → 请求 7：生成结算摘要
+  ↓
+startJob('game_settlement') → loading → GameSettlementView（羁绊票根）
+```
 
-**GameView 主干**：头像 + 问题卡 + 输入框 + 查看结算按钮，保留老原型多轮骰子/卡片飞入/爱心粒子等动画（见 `src/index.css` 现有关键帧）。
+**技术要点**：
+- **固定题库**：15 道题前端维护（`QUESTION_POOL`），每局随机抽 5 个不重复
+- **用户赢概率 70%**：先决定胜负再生成合理骰子点数
+- **角色回复分段展现**：模型返回完整回复（`\n` 分段），前端每段间隔 ~1s 依次出现在气泡中，降低人机感
+- **角色回复含 TTS**：文字展现的同时播放语音
+- **心动值累积条**：底部进度条，每轮 +8~15 分，最终影响结算票根评分
+- **角色反应 emoji**：每轮回复时角色头像旁显示随机表情（😳/🫣/😏/❤️）
+- **7 次模型请求**：招呼语 × 1 + 每轮回复 × 5 + 结算摘要 × 1
+- **上下文传递**：每轮请求传入前几轮的对话原文（不压缩），保证回复连贯
+
 **GameSettlementView**：保留老原型的票根视觉 + 印章动画。
 
-**退出 game_settlement 等待页的特例（v1.1 明确）**：
-- `LOADING_CONFIGS.game_settlement.exit_behavior = 'to_home_silent'`
-- 用户在结算等待页点 × → **不通过新事件通知**，直接静默回到首页
-- 票根生成完毕后仍然沉淀进羁绊档案，用户可以从档案回看
-- 该行为与其它三类 loading 完全不同，原因：结算票根是"收藏型产物"，用户只有等到底才想要"被交到手里"的仪式感；不等就是不想要了，不应二次打扰
+**退出 game_settlement 等待页的特例**：
+- `exit_behavior = 'to_home_silent'`，静默回首页
+- 票根生成完毕后沉淀进羁绊档案
 
 ---
 
@@ -568,22 +587,31 @@ TaWorldPurchaseSheet CTA「立即查看」
 { id, source_module, source_label, record_id, text, trigger_id, created_at, consumed }
 ```
 
-### 4.4 ChatTrigger（主聊注入契约）
+### 4.4 ChatTrigger（主聊注入契约）· v1.2 修正
 
 ```ts
 {
   source_module,       // 溯源（哪个模块）
   record_id,           // 原始记录 ID
   event_time,          // ISO8601
-  discovered_fact,     // 隐藏的 UP context：告诉 LLM 用户刚看到了什么
-  user_intent,         // 用户追问意图
-  visible_seed,        // 发送到主聊天的用户可见文本
+  discovered_fact,     // 隐藏的 UP context：事件背景描述（2-3 句话）
 }
 ```
 
+**v1.2 修正**：删除 `user_intent` 和 `visible_seed`。不帮用户发送可见消息（降低沉浸感），只注入背景 context 让角色自行决定如何自然提起话题。
+
+**注入流程**：
+1. 用户点「带去聊天」→ 前端调用 `POST /api/chat/inject-trigger`
+2. 后端幂等检查（`trigger_id = hash(source_module + record_id)`）
+3. 在主线聊天中插入 1 条 **hidden system message**：`【背景事件】{discovered_fact}`
+4. **不发送任何用户可见消息**
+5. 自动跳转到主线聊天页
+6. 用户自己决定怎么开口（或等角色基于 hidden context 主动提起）
+
 **生产侧实现要求**：
 - `trigger_id` 必须幂等，相同 record_id + source_module 不得产生两次上下文注入
-- 主聊侧读到 ChatTrigger 后要作为 **hidden context**（不可见 system/user 补丁）加入 LLM prompt，同时在主聊对话流中展示 `visible_seed` 作为用户消息
+- `discovered_fact` 由各功能的 LLM 调用附带生成（统一追加 prompt 指令）
+- 主聊侧的角色模型在下一轮回复时会自然基于背景事件接话
 
 ---
 
