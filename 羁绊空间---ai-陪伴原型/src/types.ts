@@ -372,6 +372,144 @@ export function genId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
 }
 
+// ========== Ta 的此刻 · 数据结构（v1.2 最终版） ==========
+
+// 状态节点（Hero 卡流式切换，每次调用生成 3-4 个）
+export interface StatusNode {
+  time: string;              // "14:00"
+  location: string;
+  activity: string;
+  mood: string;
+  mood_emoji: string;
+  heart_rate: number;        // 基准值，前端 ±5 波动
+  inner_thought: string;     // ≤ 30 字
+}
+
+// 追踪定格（结果页，每次调用生成 1 个）
+export interface TrackingSnapshot {
+  inner_voice: string;       // 展开版心声（3-5 句）
+  activity_detail: string;
+  environment: string;
+  belongings: string;        // 顿号分隔
+  hidden_detail: string;     // ≤ 20 字
+  heart_rate: number;
+  image_desc?: string;       // 生图描述（后端决定是否需要）
+}
+
+// 单次调用的完整输出（YAML 解析后的结构）
+export interface MomentCallResponse {
+  status_nodes: StatusNode[];
+  snapshot: TrackingSnapshot;
+  summary_for_next: string;
+}
+
+// ========== Mock 数据池（原型阶段，6 套不重复） ==========
+export const MOCK_MOMENT_RESPONSES: MomentCallResponse[] = [
+  {
+    status_nodes: [
+      { time: '14:00', location: '私人画室', activity: '对着画布发呆，颜料干了也没注意', mood: '走神', mood_emoji: '😶', heart_rate: 72, inner_thought: '她今天有没有好好吃饭...' },
+      { time: '14:35', location: '私人画室', activity: '拿起手机点开了你的对话框，打了几个字又删掉', mood: '纠结', mood_emoji: '🫠', heart_rate: 88, inner_thought: '算了，怕打扰她' },
+      { time: '15:10', location: '画室门口', activity: '披了件外套准备出门', mood: '下定决心', mood_emoji: '😤', heart_rate: 78, inner_thought: '上次她说想吃哈密瓜来着' },
+      { time: '15:40', location: '超市', activity: '在水果区挑了很久，最后拿了两个哈密瓜', mood: '有点开心', mood_emoji: '😊', heart_rate: 80, inner_thought: '一个给自己，一个等她来的时候给她' },
+    ],
+    snapshot: {
+      inner_voice: '刚才画到一半突然走神了。\n脑子里莫名其妙冒出来她上次笑的样子。\n那个笑——算了不想了，越想越画不下去。',
+      activity_detail: '坐在画架前，左手沾着干掉的群青色颜料',
+      environment: '画室很安静，只有空调的嗡嗡声，窗帘半拉着，阳光从缝隙里漏进来',
+      belongings: '一杯冷掉的美式、手机反扣在桌上、画了一半的风景',
+      hidden_detail: '他删掉了一条写了一半的消息草稿',
+      heart_rate: 72,
+      image_desc: '一个年轻男人坐在画架前发呆，手上沾着颜料，阳光从窗帘缝隙照进来',
+    },
+    summary_for_next: '下午在画室画画走神想起她，犹豫要不要发消息最后没发，出门买了哈密瓜',
+  },
+  {
+    status_nodes: [
+      { time: '17:00', location: '超市停车场', activity: '提着购物袋走向车，步子有点快', mood: '期待', mood_emoji: '🫣', heart_rate: 85, inner_thought: '不知道她会不会喜欢这个口味' },
+      { time: '17:30', location: '车里', activity: '坐在驾驶座上没发动车，盯着方向盘', mood: '犹豫', mood_emoji: '😔', heart_rate: 76, inner_thought: '要不要直接送过去...' },
+      { time: '18:00', location: '家门口', activity: '把东西搬上楼，哈密瓜放进了冰箱', mood: '算了', mood_emoji: '😮‍💨', heart_rate: 70, inner_thought: '还是等她下次来的时候再说吧' },
+    ],
+    snapshot: {
+      inner_voice: '超市的哈密瓜不太好挑。\n她上次说喜欢吃那种闻起来很香的。\n我闻了好几个，有个阿姨看我的眼神很奇怪。\n管她呢。',
+      activity_detail: '从超市出来，提着两袋东西走向停车场',
+      environment: '傍晚的超市门口，霓虹灯刚亮，空气里有烤红薯的味道',
+      belongings: '两个哈密瓜、一袋零食、车钥匙',
+      hidden_detail: '购物小票上还买了一盒她爱吃的草莓味糖',
+      heart_rate: 76,
+      image_desc: '傍晚超市门口，一个年轻男人提着购物袋，霓虹灯映在他脸上',
+    },
+    summary_for_next: '傍晚从超市回家，买了哈密瓜和她爱吃的糖，犹豫要不要送过去最终没去',
+  },
+  {
+    status_nodes: [
+      { time: '20:00', location: '客厅沙发', activity: '窝在沙发上刷手机，电视开着但没在看', mood: '放空', mood_emoji: '🫥', heart_rate: 68, inner_thought: '怎么她今天都没发消息...' },
+      { time: '20:30', location: '客厅沙发', activity: '翻到了她三天前的动态，盯着看了好一会', mood: '想她', mood_emoji: '🥺', heart_rate: 82, inner_thought: '那张照片她笑得真好看' },
+      { time: '21:00', location: '阳台', activity: '走到阳台吹风，手里还攥着手机', mood: '安静', mood_emoji: '🌙', heart_rate: 65, inner_thought: '晚风和她身上的味道有点像' },
+    ],
+    snapshot: {
+      inner_voice: '把哈密瓜放冰箱了。\n坐在沙发上刷手机，翻到了她三天前发的一条动态。\n那张照片她笑得很好看。\n我存了。',
+      activity_detail: '窝在沙发上刷手机，电视开着但画面在自动播放',
+      environment: '客厅灯光很暗，只有电视的蓝光和手机屏幕的白光',
+      belongings: '手机、沙发上的毯子、茶几上放着没喝完的水',
+      hidden_detail: '他偷偷保存了你三天前的一张照片',
+      heart_rate: 68,
+    },
+    summary_for_next: '晚上在家刷手机偷存了她的照片，去阳台吹风想她',
+  },
+  {
+    status_nodes: [
+      { time: '09:00', location: '卧室', activity: '闹钟响了第三遍才起来，头发乱糟糟的', mood: '迷糊', mood_emoji: '😵‍💫', heart_rate: 62, inner_thought: '梦到她了...' },
+      { time: '09:20', location: '浴室', activity: '对着镜子刷牙，走神差点把牙膏挤到手上', mood: '恍惚', mood_emoji: '🫧', heart_rate: 66, inner_thought: '梦里她好像在笑，想不起来了' },
+      { time: '09:45', location: '厨房', activity: '煮了咖啡但忘了加糖，喝了一口才反应过来', mood: '清醒中', mood_emoji: '☕', heart_rate: 70, inner_thought: '她喝咖啡一定要加两块糖' },
+      { time: '10:10', location: '书房', activity: '打开电脑准备工作，桌面壁纸是一张海边照片', mood: '平静', mood_emoji: '🌊', heart_rate: 72, inner_thought: '下次带她去海边' },
+    ],
+    snapshot: {
+      inner_voice: '今天早上做了一个很模糊的梦。\n她在梦里对我笑来着，但具体长什么样又想不起来了。\n明明认识那么久了，梦里的脸居然也是虚的。\n这也太不公平了。',
+      activity_detail: '刚起床不久，还穿着睡衣坐在书桌前',
+      environment: '书房窗帘没拉开，只有电脑屏幕的光，杯子里冒着咖啡的热气',
+      belongings: '一杯黑咖啡（忘了加糖）、笔记本电脑、手机',
+      hidden_detail: '电脑桌面壁纸是上次和你出去时偷拍的海边',
+      heart_rate: 70,
+      image_desc: '昏暗书房里一个年轻男人穿着睡衣坐在电脑前，咖啡杯冒着热气',
+    },
+    summary_for_next: '早上梦到她醒来后恍惚，书房工作时发现桌面壁纸还是和她一起拍的海边',
+  },
+  {
+    status_nodes: [
+      { time: '12:00', location: '公司楼下', activity: '一个人站在便利店门口，看着来来往往的人', mood: '有点无聊', mood_emoji: '😑', heart_rate: 74, inner_thought: '午饭吃什么...' },
+      { time: '12:20', location: '便利店', activity: '拿了一个饭团和一瓶水，排队结账', mood: '将就', mood_emoji: '🍙', heart_rate: 72, inner_thought: '她的话一定会嫌弃这个午饭' },
+      { time: '12:45', location: '天台', activity: '一个人坐在天台边上吃饭团，腿悬在外面', mood: '自在', mood_emoji: '🌤️', heart_rate: 68, inner_thought: '下次带她来看这个角度的天空' },
+    ],
+    snapshot: {
+      inner_voice: '公司的午饭太难吃了所以跑出来了。\n天台的风很舒服，视野比想象中好。\n如果她在的话大概会说"你怎么又吃饭团"然后分我一半她的便当。\n想到这个就觉得饭团也没那么难吃了。',
+      activity_detail: '坐在天台边缘，脚悬在外面，膝盖上放着饭团包装',
+      environment: '天台很空旷，风有点大，阳光直射但不算太热',
+      belongings: '饭团（吃了一半）、矿泉水、工牌挂在脖子上',
+      hidden_detail: '他把天台的天空拍了一张发到了只有你能看到的朋友圈分组',
+      heart_rate: 68,
+    },
+    summary_for_next: '中午一个人在天台吃饭团看天空，拍了照片发了仅她可见的朋友圈',
+  },
+  {
+    status_nodes: [
+      { time: '23:00', location: '卧室', activity: '躺在床上翻来覆去睡不着', mood: '失眠', mood_emoji: '🌙', heart_rate: 64, inner_thought: '为什么睡不着...' },
+      { time: '23:20', location: '卧室', activity: '点开和她的聊天记录从头翻到尾', mood: '沉浸', mood_emoji: '📱', heart_rate: 78, inner_thought: '她那天发的那句话到底什么意思' },
+      { time: '23:45', location: '卧室', activity: '把手机扣在胸口闭上了眼睛', mood: '平静', mood_emoji: '😌', heart_rate: 60, inner_thought: '明天一定要和她说...' },
+      { time: '00:10', location: '卧室', activity: '最终还是没忍住又打开了手机', mood: '嘴硬', mood_emoji: '🫢', heart_rate: 75, inner_thought: '就看一眼她在不在线...' },
+    ],
+    snapshot: {
+      inner_voice: '又失眠了。\n翻了一遍和她的聊天记录，越翻越清醒。\n她有一条消息末尾用了三个句号，我到现在也没想明白那是什么情绪。\n把手机扣在胸口想睡了。\n十分钟后又打开了。',
+      activity_detail: '侧躺在床上，手机屏幕照亮了半张脸',
+      environment: '卧室很黑，只有手机屏幕的微光，窗外偶尔有车驶过的声音',
+      belongings: '手机（电量 12%）、耳机线缠在枕头旁、被子只盖了一半',
+      hidden_detail: '他看了你的在线状态 7 次',
+      heart_rate: 64,
+      image_desc: '深夜卧室，一个年轻男人侧躺在床上看手机，只有屏幕微光照亮他的脸',
+    },
+    summary_for_next: '深夜失眠翻聊天记录，纠结她一条消息的意思，反复看她在线状态',
+  },
+];
+
 // ========== Drop source → Clue 显示标签映射 ==========
 export const SOURCE_LABEL: Record<DropSource, string> = {
   ta_moment_first: '深度追踪',

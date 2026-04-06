@@ -55,6 +55,10 @@ import {
   SOURCE_LABEL,
   CHARACTER_NAME,
   TA_WORLD_PURCHASE_CONFIGS,
+  StatusNode,
+  TrackingSnapshot,
+  MomentCallResponse,
+  MOCK_MOMENT_RESPONSES,
   pickTeaser,
   genId,
 } from './types';
@@ -132,19 +136,17 @@ export default function App() {
       },
     ];
   });
-  // Ta 的此刻 激活卡动态文字
-  const [latestMomentSummary, setLatestMomentSummary] = useState<{
-    mood: string;
-    location: string;
-    activity: string;
-  }>({
-    mood: '安静',
-    location: '私人画室',
-    activity: '正在构思新的作品',
-  });
-  // v1.2: 12h 追踪 session 管理（购买时生成 ID，3 次快照共享）
+  // Ta 的此刻 · v1.2 最终版：状态流 + 追踪定格
   const [currentTrackingSessionId, setCurrentTrackingSessionId] = useState<string | null>(null);
-  const [snapshotCount, setSnapshotCount] = useState(0); // 当前 session 已产生快照数（上限 3）
+  const [snapshotCount, setSnapshotCount] = useState(0);
+  // 当前正在播放的状态节点序列 + 已收集的追踪定格
+  const [statusNodes, setStatusNodes] = useState<StatusNode[]>([]);
+  const [currentNodeIndex, setCurrentNodeIndex] = useState(0);
+  const [trackingSnapshots, setTrackingSnapshots] = useState<TrackingSnapshot[]>([]);
+  // mock 数据池使用索引（避免重复）
+  const mockIndexRef = useRef(0);
+  // 激活卡用当前状态节点
+  const currentStatus = statusNodes[currentNodeIndex] || null;
 
   // 浮层
   const [showPurchaseSheet, setShowPurchaseSheet] = useState(false);
@@ -364,43 +366,42 @@ export default function App() {
     return '新的羁绊片段';
   }
 
-  // v1.2: 手动生成一张快照（MomentView 内「刷新快照」按钮调用）
-  // 共用 mock 数据池，生产侧为后端 LLM 调用
-  const moodPool = ['沉默', '有点想你', '心情不错', '有点累', '发呆', '专注'];
-  const locPool = ['私人画室', '阳台', '老地方的咖啡馆', '天台', '车里', '书房'];
-  const actPool = [
-    '对着一张旧照片出神',
-    '反复点开你的对话框又退出',
-    '在看窗外的雨',
-    '刚挂了一通电话',
-    '戴着耳机没动',
-    '翻着你之前发给他的链接',
-  ];
-
+  // v1.2 最终版：生成一次快照调用（mock 从 MOCK_MOMENT_RESPONSES 池取）
+  // 生产侧 = 后端 LLM 调用返回 MomentCallResponse
   function generateSnapshot(sessionId: string, statusOverride?: Drop['status']) {
-    if (snapshotCount >= 3) return; // 上限 3 次
+    if (snapshotCount >= 3) return;
     const src: DropSource = snapshotCount === 0 ? 'ta_moment_first' : 'ta_moment_snapshot';
     const recId = genId('rec');
     const dropId = genId('drop');
-    const summary = {
-      mood: moodPool[Math.floor(Math.random() * moodPool.length)],
-      location: locPool[Math.floor(Math.random() * locPool.length)],
-      activity: actPool[Math.floor(Math.random() * actPool.length)],
-    };
-    setLatestMomentSummary(summary);
+
+    // 从 mock 池轮取（不重复）
+    const mockData = MOCK_MOMENT_RESPONSES[mockIndexRef.current % MOCK_MOMENT_RESPONSES.length];
+    mockIndexRef.current += 1;
+
+    // 拼接状态节点到 timeline
+    setStatusNodes((prev) => [...prev, ...mockData.status_nodes]);
+    // 收集追踪定格
+    setTrackingSnapshots((prev) => [...prev, mockData.snapshot]);
+
+    // 用第一个状态节点的信息作为 Drop / Archive 的摘要
+    const firstNode = mockData.status_nodes[0];
 
     const newDrop: Drop = {
       drop_id: dropId,
       source_module: src,
       record_id: recId,
       created_at: Date.now(),
-      status: statusOverride || 'consumed', // 默认 consumed（手动刷新时用户已在看）
+      status: statusOverride || 'consumed',
       progress: 1,
       teaser_copy: pickTeaser(src),
       cover_thumb: '',
       target_view: 'moment',
       expires_at: Date.now() + 12 * 3600 * 1000,
-      snapshot_summary: summary,
+      snapshot_summary: {
+        mood: firstNode.mood,
+        location: firstNode.location,
+        activity: firstNode.activity,
+      },
       archived_at: Date.now(),
       favorited: false,
     };
@@ -411,8 +412,8 @@ export default function App() {
         source_module: src,
         record_id: recId,
         tab: 'ta_moment',
-        title: `${CHARACTER_NAME} · ${summary.location}`,
-        subtitle: `${summary.mood} · ${summary.activity}`,
+        title: `${CHARACTER_NAME} · ${firstNode.location}`,
+        subtitle: `${firstNode.mood} · ${firstNode.activity}`,
         cover_thumb: '',
         created_at: Date.now(),
         favorited: false,
@@ -486,7 +487,7 @@ export default function App() {
             <HomeView
               key="home"
               taMomentState={taMomentState}
-              latestMomentSummary={latestMomentSummary}
+              latestMomentSummary={currentStatus ? { mood: currentStatus.mood, location: currentStatus.location, activity: currentStatus.activity } : { mood: '安静', location: '私人画室', activity: '正在构思新的作品' }}
               onArchive={() => setCurrentView('archive')}
               onOpenMoment={() => setCurrentView('moment')}
               onPurchase={() => setShowPurchaseSheet(true)}
@@ -536,8 +537,11 @@ export default function App() {
             <MomentView
               key="moment"
               snapshotCount={snapshotCount}
-              latestSummary={latestMomentSummary}
-              snapshots={archiveEntries.filter(
+              statusNodes={statusNodes}
+              currentNodeIndex={currentNodeIndex}
+              setCurrentNodeIndex={setCurrentNodeIndex}
+              trackingSnapshots={trackingSnapshots}
+              archiveSnapshots={archiveEntries.filter(
                 (e) => e.tab === 'ta_moment' && e.tracking_session_id === currentTrackingSessionId
               ).sort((a, b) => b.created_at - a.created_at)}
               onBack={() => setCurrentView('home')}
@@ -1577,19 +1581,50 @@ function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, onViewDetail, 
 // ============================================================
 function MomentView({
   snapshotCount,
-  latestSummary,
-  snapshots,
+  statusNodes,
+  currentNodeIndex,
+  setCurrentNodeIndex,
+  trackingSnapshots,
+  archiveSnapshots,
   onBack,
   onOpenTracking,
   onRefreshSnapshot,
 }: {
   snapshotCount: number;
-  latestSummary: { mood: string; location: string; activity: string };
-  snapshots: ArchiveEntry[];
+  statusNodes: StatusNode[];
+  currentNodeIndex: number;
+  setCurrentNodeIndex: (n: number) => void;
+  trackingSnapshots: TrackingSnapshot[];
+  archiveSnapshots: ArchiveEntry[];
   onBack: () => void;
   onOpenTracking: () => void;
   onRefreshSnapshot: () => void;
 }) {
+  const node = statusNodes[currentNodeIndex] || null;
+
+  // 心率实时波动（代码层，±5 BPM，每 1.5s 更新）
+  const baseHR = node?.heart_rate || 72;
+  const [displayHR, setDisplayHR] = useState(baseHR);
+  useEffect(() => {
+    setDisplayHR(baseHR);
+    const t = setInterval(() => {
+      setDisplayHR(baseHR + Math.floor(Math.random() * 11) - 5);
+    }, 1500);
+    return () => clearInterval(t);
+  }, [baseHR]);
+
+  // 心跳动效速率（BPM → ms/跳）
+  const heartbeatDuration = displayHR > 0 ? 60000 / displayHR / 1000 : 0.8;
+
+  // 状态节点自动切换（原型：每 30s 切一个）
+  useEffect(() => {
+    if (statusNodes.length <= 1) return;
+    const t = setInterval(() => {
+      setCurrentNodeIndex(Math.min(currentNodeIndex + 1, statusNodes.length - 1));
+    }, 30000);
+    return () => clearInterval(t);
+  }, [currentNodeIndex, statusNodes.length, setCurrentNodeIndex]);
+
   return (
     <motion.div
       initial={{ x: '100%' }}
@@ -1609,9 +1644,9 @@ function MomentView({
       </header>
 
       <div className="flex-1 overflow-y-auto no-scrollbar">
-        {/* 1. 顶部 Hero：全生命体征同频卡片 */}
+        {/* 1. 顶部 Hero：偷窥情报面板（保持原版粉色毛玻璃风格） */}
         <div className="relative px-6 pt-6 pb-4 bg-gradient-to-b from-pink-50 to-white overflow-hidden">
-          {/* 动态微气候动效 */}
+          {/* 动态微气候动效（保留原版） */}
           <div className="absolute inset-0 pointer-events-none">
             {[...Array(6)].map((_, i) => (
               <motion.div
@@ -1629,66 +1664,102 @@ function MomentView({
           </div>
 
           <div className="relative z-10 bg-white/80 backdrop-blur-md rounded-3xl border border-pink-100 shadow-xl shadow-pink-100/50 p-5">
-            <div className="flex items-start gap-4">
-              <div className="bg-slate-100 rounded-lg p-2.5 flex items-center justify-center">
-                <Heart size={24} className="text-pink-500 animate-pulse fill-pink-500" />
+            {/* 顶栏：同频状态 + LIVE */}
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
+                <span className="text-[10px] text-slate-500 font-bold tracking-wider uppercase">
+                  同频中 · {node?.time || ''}
+                </span>
               </div>
-              <div className="flex-1 grid grid-cols-2 gap-y-4">
-                <div className="space-y-0.5">
-                  <p className="text-[10px] text-slate-400 font-bold tracking-wider uppercase">
-                    实时状态 / STATUS
-                  </p>
-                  <p className="text-base font-bold text-purple-600">甜蜜愉悦</p>
-                </div>
-                <div className="space-y-0.5 text-right">
-                  <p className="text-[10px] text-slate-400 font-bold tracking-wider uppercase">
-                    心率 / HR
-                  </p>
-                  <p className="text-base font-bold text-pink-500">
-                    75 <span className="text-[10px]">BPM</span>
-                  </p>
-                </div>
-                <div className="space-y-1.5 pr-2">
-                  <div className="flex justify-between items-center">
-                    <p className="text-[9px] text-slate-500 font-bold tracking-wider uppercase">
-                      能量储备 / ENERGY
-                    </p>
-                    <span className="text-[9px] font-bold text-slate-600">85%</span>
-                  </div>
-                  <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-pink-300 to-pink-400 rounded-full"
-                      style={{ width: '85%' }}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1.5 pl-2">
-                  <div className="flex justify-between items-center">
-                    <p className="text-[9px] text-slate-500 font-bold tracking-wider uppercase">
-                      心理压力 / STRESS
-                    </p>
-                    <span className="text-[9px] font-bold text-slate-600">12%</span>
-                  </div>
-                  <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-purple-300 to-purple-400 rounded-full"
-                      style={{ width: '12%' }}
-                    />
-                  </div>
-                </div>
-              </div>
+              <span className="text-[9px] text-green-500 font-bold tracking-wider bg-green-50 px-2 py-0.5 rounded-full">
+                ● LIVE
+              </span>
             </div>
+
+            <AnimatePresence mode="wait">
+              {node && (
+                <motion.div
+                  key={`node-${currentNodeIndex}`}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.5 }}
+                >
+                  {/* 地点 + 活动 */}
+                  <div className="mb-3">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <MapPin size={13} className="text-pink-400" />
+                      <p className="text-base font-bold text-slate-800">{node.location}</p>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">{node.activity}</p>
+                  </div>
+
+                  {/* 心情 + 心率 两个小卡并排 */}
+                  <div className="flex gap-2 mb-3">
+                    <div className="flex-1 bg-purple-50/80 rounded-xl p-3 flex items-center gap-2">
+                      <span className="text-lg">{node.mood_emoji}</span>
+                      <div>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase">心情</p>
+                        <p className="text-xs font-bold text-purple-600">{node.mood}</p>
+                      </div>
+                    </div>
+                    <div className="flex-1 bg-pink-50/80 rounded-xl p-3 flex items-center gap-2">
+                      <motion.div
+                        animate={{ scale: [1, 1.2, 1] }}
+                        transition={{ duration: heartbeatDuration, repeat: Infinity }}
+                      >
+                        <Heart size={18} className="text-pink-500 fill-pink-500" />
+                      </motion.div>
+                      <div>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase">心率</p>
+                        <p className="text-xs font-bold text-pink-500">
+                          {displayHR} <span className="text-[8px] font-normal">BPM</span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 内心独白 */}
+                  <div className="bg-slate-50/80 rounded-xl p-3 border border-slate-100/50">
+                    <p className="text-[9px] text-slate-400 font-bold mb-1">💭 此刻内心</p>
+                    <p className="text-xs text-purple-900 italic leading-relaxed font-medium">
+                      "{node.inner_thought}"
+                    </p>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {!node && (
+              <div className="py-8 text-center">
+                <p className="text-xs text-slate-400">等待同频建立…</p>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 2. 中部：追踪进度 + 手动刷新按钮 */}
+        {/* 2. 追踪进度 + 手动刷新 */}
         <div className="px-6 py-4 space-y-3">
           <div className="bg-slate-50 rounded-full py-2.5 px-4 flex items-center justify-between border border-slate-100">
             <span className="text-[11px] text-slate-500 font-medium tracking-wide">
-              本轮快照：<span className="text-purple-500 font-bold">{snapshotCount} / 3</span>
+              追踪定格：<span className="text-purple-500 font-bold">{snapshotCount} / 3</span>
             </span>
             <span className="text-[10px] text-slate-400">12h 深度追踪中</span>
           </div>
+          {/* 状态节点进度指示器 */}
+          {statusNodes.length > 1 && (
+            <div className="flex items-center gap-1 px-1">
+              {statusNodes.map((_, i) => (
+                <div
+                  key={i}
+                  className={`flex-1 h-1 rounded-full transition-all ${
+                    i <= currentNodeIndex ? 'bg-pink-400' : 'bg-slate-100'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
           {snapshotCount < 3 && (
             <button
               onClick={onRefreshSnapshot}
@@ -1705,17 +1776,17 @@ function MomentView({
           )}
         </div>
 
-        {/* 时间线：动态绑定实际快照数据 */}
+        {/* 3. 时间线：追踪定格节点（点击跳结果页） */}
         <div className="px-6 pb-12 relative">
           <div className="absolute left-[33px] top-0 bottom-0 w-px bg-slate-200" />
           <div className="space-y-8 relative">
-            {snapshots.length === 0 ? (
+            {archiveSnapshots.length === 0 ? (
               <div className="flex gap-4 items-center py-4">
                 <div className="relative z-10 w-4 h-4 rounded-full border-2 border-dashed border-slate-300 bg-white ml-0.5" />
-                <p className="text-xs text-slate-400 font-medium">等待第一张快照…</p>
+                <p className="text-xs text-slate-400 font-medium">等待第一个追踪定格…</p>
               </div>
             ) : (
-              snapshots.map((snap, idx) => (
+              archiveSnapshots.map((snap, idx) => (
                 <motion.div
                   key={snap.entry_id}
                   initial={{ opacity: 0, y: 12 }}
@@ -1730,21 +1801,13 @@ function MomentView({
                   />
                   <motion.div
                     whileTap={{ scale: 0.98 }}
-                    onClick={idx === 0 ? onOpenTracking : undefined}
-                    className={`flex-1 bg-white rounded-2xl p-3 flex gap-3 border ${
-                      idx === 0
-                        ? 'border-pink-300 shadow-md shadow-pink-100 cursor-pointer'
-                        : 'border-slate-100'
-                    } relative`}
+                    onClick={onOpenTracking}
+                    className="flex-1 bg-white rounded-2xl p-3 flex gap-3 border border-pink-300 shadow-md shadow-pink-100 cursor-pointer relative"
                   >
                     {idx === 0 && (
                       <div className="bg-red-500 w-3 h-3 rounded-full absolute -top-1 -right-1 border-2 border-white" />
                     )}
-                    <div
-                      className={`w-16 h-20 bg-slate-100 rounded-lg overflow-hidden flex-shrink-0 border-2 border-white shadow-sm ${
-                        idx > 0 ? 'opacity-80' : ''
-                      }`}
-                    >
+                    <div className="w-16 h-20 bg-slate-100 rounded-lg overflow-hidden flex-shrink-0 border-2 border-white shadow-sm">
                       <img
                         src={`https://picsum.photos/seed/${snap.record_id}/200/300`}
                         className="w-full h-full object-cover"
@@ -1757,11 +1820,10 @@ function MomentView({
                           hour: '2-digit',
                           minute: '2-digit',
                         })}{' '}
-                        捕获到一段行程
+                        追踪定格
                       </p>
                       <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                        {snap.title.replace(`${CHARACTER_NAME} · `, `${CHARACTER_NAME}正在 `)}{' '}
-                        停留
+                        {CHARACTER_NAME}正在 {snap.title.replace(`${CHARACTER_NAME} · `, '')}
                       </p>
                       {snap.subtitle && (
                         <p className="text-[10px] text-slate-400 mt-0.5">{snap.subtitle}</p>
@@ -1772,12 +1834,11 @@ function MomentView({
               ))
             )}
 
-            {/* 下一次快照预告 */}
             {snapshotCount < 3 && (
               <div className="flex gap-4 items-center">
                 <div className="relative z-10 w-4 h-4 rounded-full border-2 border-dashed border-slate-300 bg-white ml-0.5" />
                 <p className="text-xs text-slate-400 font-medium">
-                  等待第 {snapshotCount + 1} 次快照…（点击上方按钮模拟）
+                  等待第 {snapshotCount + 1} 次追踪定格…
                 </p>
               </div>
             )}
