@@ -69,6 +69,13 @@ import {
 export default function App() {
   // -------- 路由 / 状态 --------
   const [currentView, setCurrentView] = useState<View>('opening');
+  const [previousView, setPreviousView] = useState<View | null>(null);
+  // 返回：优先回 previousView（从档案跳来的回档案），否则回首页
+  function goBack() {
+    const target = previousView || 'home';
+    setPreviousView(null);
+    setCurrentView(target);
+  }
   const [, setOpeningDone] = useState(false);
 
   const [taMomentState, setTaMomentState] = useState<'unpaid' | 'active' | 'ended'>('unpaid');
@@ -522,7 +529,6 @@ export default function App() {
                 );
               }}
               onViewDetail={(entry) => {
-                // 根据 source_module 跳到对应详情页
                 const viewMap: Partial<Record<DropSource, View>> = {
                   date_ready: 'date_result',
                   ta_moment_first: 'moment',
@@ -533,7 +539,10 @@ export default function App() {
                   ta_world_shopping: 'ta_world_shopping',
                 };
                 const target = viewMap[entry.source_module];
-                if (target) setCurrentView(target);
+                if (target) {
+                  setPreviousView('archive'); // 记住从档案跳来的
+                  setCurrentView(target);
+                }
               }}
               showToast={showToast}
             />
@@ -550,7 +559,7 @@ export default function App() {
               archiveSnapshots={archiveEntries.filter(
                 (e) => e.tab === 'ta_moment' && e.tracking_session_id === currentTrackingSessionId
               ).sort((a, b) => b.created_at - a.created_at)}
-              onBack={() => setCurrentView('home')}
+              onBack={goBack}
               onOpenTracking={(idx: number) => setShowTrackingResult(idx)}
               onRefreshSnapshot={() => {
                 if (currentTrackingSessionId && snapshotCount < 3) {
@@ -573,12 +582,12 @@ export default function App() {
               isPureMode={isPureMode}
               setIsPureMode={setIsPureMode}
               onBack={() => {
-                addClue('date_ready', `你和陆沉在${selectedPlace}度过了一个${selectedAtmosphere}的${selectedScene}`);
-                setCurrentView('home');
+                addClue('date_ready', `你和${CHARACTER_NAME}在${selectedPlace}度过了一个${selectedAtmosphere}的${selectedScene}`);
+                goBack();
               }}
               onTakeToChat={() => {
                 sendClueDirect('date_ready');
-                setCurrentView('home');
+                goBack();
               }}
               showToast={showToast}
             />
@@ -587,7 +596,7 @@ export default function App() {
           {currentView === 'game_truth_or_dare' && (
             <GameView
               key="game_truth_or_dare"
-              onBack={() => setCurrentView('home')}
+              onBack={goBack}
               gameRound={gameRound}
               setGameRound={setGameRound}
               gameState={gameState}
@@ -622,16 +631,17 @@ export default function App() {
               key="game_settlement"
               onTakeToChat={() => {
                 sendClueDirect('game_settlement_ready');
-                setCurrentView('home');
+                goBack();
               }}
               onReplay={() => {
                 setGameRound(1);
                 setGameState('rolling');
+                setPreviousView(null);
                 setCurrentView('game_truth_or_dare');
               }}
               onBack={() => {
                 addClue('game_settlement_ready', '你们赢得了一张新的羁绊票根');
-                setCurrentView('home');
+                goBack();
               }}
             />
           )}
@@ -640,12 +650,12 @@ export default function App() {
             <TaWorldBrowserView
               key="ta_world_browser"
               onBack={() => {
-                addClue('ta_world_browser', '陆沉最近在偷偷搜一些和你相关的东西');
-                setCurrentView('home');
+                addClue('ta_world_browser', `${CHARACTER_NAME}最近在偷偷搜一些和你相关的东西`);
+                goBack();
               }}
               onTakeToChat={() => {
                 sendClueDirect('ta_world_browser');
-                setCurrentView('home');
+                goBack();
               }}
             />
           )}
@@ -654,12 +664,12 @@ export default function App() {
             <TaWorldShoppingView
               key="ta_world_shopping"
               onBack={() => {
-                addClue('ta_world_shopping', '陆沉悄悄往购物车里加了一些东西，好像都是给你的');
-                setCurrentView('home');
+                addClue('ta_world_shopping', `${CHARACTER_NAME}悄悄往购物车里加了一些东西，好像都是给你的`);
+                goBack();
               }}
               onTakeToChat={() => {
                 sendClueDirect('ta_world_shopping');
-                setCurrentView('home');
+                goBack();
               }}
             />
           )}
