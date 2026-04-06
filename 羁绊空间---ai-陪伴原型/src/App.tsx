@@ -93,6 +93,8 @@ export default function App() {
   const [showTrackingResult, setShowTrackingResult] = useState(false);
   const [showDropsPanel, setShowDropsPanel] = useState(false);
   const [showCluesDrawer, setShowCluesDrawer] = useState(false);
+  // v1.2: Ta 的世界购买弹窗
+  const [showTaWorldSheet, setShowTaWorldSheet] = useState<'browser' | 'shopping' | null>(null);
 
   // 约会选项（v1.1 双向邀请：ta_led = 由 Ta 主导 / user_led = 我来决定）
   const [dateOption, setDateOption] = useState<'ta_led' | 'user_led'>('ta_led');
@@ -324,113 +326,10 @@ export default function App() {
   }
 
   // ============================================================
-  // 自动掉落模拟
+  // v1.2：自动掉落定时器已全部删除
+  // - ta_moment_snapshot → 购买时推首张，MomentView 内手动刷新第 2/3 张（阶段 E3 实现）
+  // - ta_world_* → 用户购买触发 startJob，不再自动掉落
   // ============================================================
-  useEffect(() => {
-    if (currentView === 'opening') return;
-    const timers: ReturnType<typeof setInterval>[] = [];
-
-    if (taMomentState === 'active') {
-      const t1 = setInterval(() => {
-        const src: DropSource = 'ta_moment_snapshot';
-        const recId = genId('rec');
-        const dropId = genId('drop');
-        // 模拟模型生成的状态摘要（生产侧为真实 LLM 输出）
-        const moodPool = ['沉默', '有点想你', '心情不错', '有点累', '发呆', '专注'];
-        const locPool = ['私人画室', '阳台', '老地方的咖啡馆', '天台', '车里', '书房'];
-        const actPool = [
-          '对着一张旧照片出神',
-          '反复点开你的对话框又退出',
-          '在看窗外的雨',
-          '刚挂了一通电话',
-          '戴着耳机没动',
-          '翻着你之前发给他的链接',
-        ];
-        const summary = {
-          mood: moodPool[Math.floor(Math.random() * moodPool.length)],
-          location: locPool[Math.floor(Math.random() * locPool.length)],
-          activity: actPool[Math.floor(Math.random() * actPool.length)],
-        };
-        setLatestMomentSummary(summary);
-
-        const newDrop: Drop = {
-          drop_id: dropId,
-          source_module: src,
-          record_id: recId,
-          created_at: Date.now(),
-          status: 'ready',
-          progress: 1,
-          teaser_copy: pickTeaser(src),
-          cover_thumb: '',
-          target_view: 'moment',
-          expires_at: Date.now() + 24 * 3600 * 1000,
-          snapshot_summary: summary,
-          archived_at: Date.now(),
-          favorited: false,
-        };
-        setDrops((prev) => [newDrop, ...prev]);
-        setArchiveEntries((prev) => [
-          {
-            entry_id: genId('arch'),
-            source_module: src,
-            record_id: recId,
-            tab: 'ta_moment',
-            title: `陆沉 · ${summary.location}`,
-            subtitle: `${summary.mood} · ${summary.activity}`,
-            cover_thumb: '',
-            created_at: Date.now(),
-            favorited: false,
-            clue_sent: false,
-            source_drop_id: dropId,
-          },
-          ...prev,
-        ]);
-      }, 10000);
-      timers.push(t1);
-    }
-
-    const t2 = setInterval(() => {
-      const src: DropSource = 'ta_world_browser';
-      setDrops((prev) => [
-        {
-          drop_id: genId('drop'),
-          source_module: src,
-          record_id: genId('rec'),
-          created_at: Date.now(),
-          status: 'ready',
-          progress: 1,
-          teaser_copy: pickTeaser(src),
-          cover_thumb: '',
-          target_view: 'ta_world_browser',
-          expires_at: Date.now() + 24 * 3600 * 1000,
-        },
-        ...prev,
-      ]);
-    }, 20000);
-    timers.push(t2);
-
-    const t3 = setInterval(() => {
-      const src: DropSource = 'ta_world_shopping';
-      setDrops((prev) => [
-        {
-          drop_id: genId('drop'),
-          source_module: src,
-          record_id: genId('rec'),
-          created_at: Date.now(),
-          status: 'ready',
-          progress: 1,
-          teaser_copy: pickTeaser(src),
-          cover_thumb: '',
-          target_view: 'ta_world_shopping',
-          expires_at: Date.now() + 24 * 3600 * 1000,
-        },
-        ...prev,
-      ]);
-    }, 25000);
-    timers.push(t3);
-
-    return () => timers.forEach((t) => clearInterval(t));
-  }, [currentView, taMomentState]);
 
   const readyDrops = useMemo(() => drops.filter((d) => d.status === 'ready'), [drops]);
   const latestReady = readyDrops[0];
@@ -465,8 +364,8 @@ export default function App() {
               onPurchase={() => setShowPurchaseSheet(true)}
               onDate={() => setShowDateSheet(true)}
               onGame={() => setShowGameSheet(true)}
-              onBrowser={() => setCurrentView('ta_world_browser')}
-              onShopping={() => setCurrentView('ta_world_shopping')}
+              onBrowser={() => setShowTaWorldSheet('browser')}
+              onShopping={() => setShowTaWorldSheet('shopping')}
             />
           )}
 
@@ -669,6 +568,20 @@ export default function App() {
                 startJob('game_scene');
               }}
               onClose={() => setShowGameSheet(false)}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {showTaWorldSheet && (
+            <TaWorldPurchaseSheet
+              theme={showTaWorldSheet}
+              onConfirm={() => {
+                const jobType: JobType = showTaWorldSheet === 'browser' ? 'ta_world_browser' : 'ta_world_shopping';
+                setShowTaWorldSheet(null);
+                startJob(jobType);
+              }}
+              onClose={() => setShowTaWorldSheet(null)}
             />
           )}
         </AnimatePresence>
@@ -917,11 +830,11 @@ function HomeView({
                     <h3 className="text-lg font-bold text-pink-950 flex items-center gap-2">
                       Ta 的此刻{' '}
                       <span className="text-[10px] bg-pink-400 text-white px-2 py-0.5 rounded-full">
-                        24h 深度追踪
+                        12h 深度追踪
                       </span>
                     </h3>
                     <p className="text-xs text-pink-900/60 mt-2">
-                      开通后可在 24 小时内查看 Ta 的状态变化...
+                      开通后可在 12 小时内查看 Ta 的状态变化...
                     </p>
                   </div>
                   <Lock size={20} className="text-pink-400" />
@@ -983,7 +896,7 @@ function HomeView({
               >
                 <div className="space-y-1 mb-4">
                   <h3 className="text-lg font-bold text-gray-600">Ta 的此刻 · 已结束</h3>
-                  <p className="text-xs text-gray-500">本轮 24h 追踪已结束，重新链接试试？</p>
+                  <p className="text-xs text-gray-500">本轮 12h 追踪已结束，重新链接试试？</p>
                 </div>
                 <button
                   onClick={onPurchase}
@@ -2779,10 +2692,10 @@ function PurchaseSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose:
         <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4" />
         <div className="flex items-center gap-2 mb-2">
           <Zap size={16} className="text-pink-500" />
-          <h3 className="text-base font-bold text-pink-950">开启 24h 深度追踪</h3>
+          <h3 className="text-base font-bold text-pink-950">开启 12h 深度追踪</h3>
         </div>
         <p className="text-xs text-pink-900/60 leading-relaxed mb-5">
-          连接 Ta 的此刻频段，在接下来 24 小时内，你可以持续收到来自陆沉的私密快照。
+          连接 Ta 的此刻频段，在接下来 12 小时内，你可以持续收到来自陆沉的私密快照。
         </p>
 
         <div className="bg-pink-50 rounded-2xl p-4 mb-5 space-y-2">
@@ -2792,11 +2705,11 @@ function PurchaseSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose:
           </div>
           <div className="flex justify-between text-xs">
             <span className="text-pink-900/60">持续时长</span>
-            <span className="font-bold text-pink-950">24 小时</span>
+            <span className="font-bold text-pink-950">12 小时</span>
           </div>
           <div className="flex justify-between text-xs">
             <span className="text-pink-900/60">消耗</span>
-            <span className="font-bold text-rose-500">200 心跳币</span>
+            <span className="font-bold text-rose-500">200 造梦豆</span>
           </div>
         </div>
 
@@ -3107,6 +3020,76 @@ function GameSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose: () 
         >
           <Gamepad2 size={14} />
           开始一局
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+// ============================================================
+// TaWorldPurchaseSheet — Ta 的世界购买弹窗（v1.2 新增）
+// ============================================================
+function TaWorldPurchaseSheet({
+  theme,
+  onConfirm,
+  onClose,
+}: {
+  theme: 'browser' | 'shopping';
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const cfg = TA_WORLD_PURCHASE_CONFIGS[theme];
+  const isBrowser = theme === 'browser';
+  const bgGradient = isBrowser ? 'from-orange-50 to-amber-50' : 'from-pink-50 to-rose-50';
+  const iconColor = isBrowser ? 'text-orange-500' : 'text-pink-500';
+  const iconBg = isBrowser ? 'bg-orange-100' : 'bg-pink-100';
+  const ctaGradient = isBrowser
+    ? 'from-orange-400 to-amber-400 shadow-orange-200/60'
+    : 'from-pink-400 to-rose-400 shadow-pink-200/60';
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="absolute inset-0 z-[250] bg-black/40 flex items-end"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', damping: 28 }}
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full bg-gradient-to-b ${bgGradient} rounded-t-3xl p-6 pb-8`}
+      >
+        <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-5" />
+
+        {/* 主题图标 + 标题 */}
+        <div className="flex flex-col items-center text-center mb-5">
+          <div className={`w-16 h-16 rounded-full ${iconBg} flex items-center justify-center mb-4 shadow-sm`}>
+            {isBrowser ? (
+              <Globe size={28} className={iconColor} />
+            ) : (
+              <ShoppingBag size={28} className={iconColor} />
+            )}
+          </div>
+          <h3 className="text-base font-bold text-slate-900 mb-1">{cfg.title}</h3>
+          <p className="text-[12px] text-slate-600/80">{cfg.subtitle}</p>
+        </div>
+
+        {/* CTA 按钮 */}
+        <button
+          onClick={onConfirm}
+          className={`w-full py-3.5 bg-gradient-to-r ${ctaGradient} text-white text-sm font-bold rounded-full shadow-lg active:scale-95 transition-transform flex flex-col items-center`}
+        >
+          <span>{cfg.cta_text}</span>
+          <span className="text-[10px] text-white/80 font-normal mt-0.5">
+            {cfg.price} {cfg.currency_name}
+          </span>
+        </button>
+        <button onClick={onClose} className="w-full py-3 text-xs text-slate-400 mt-1">
+          {cfg.cancel_text}
         </button>
       </motion.div>
     </motion.div>
