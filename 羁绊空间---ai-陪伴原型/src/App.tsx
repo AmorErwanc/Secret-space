@@ -2751,9 +2751,13 @@ function GameView({
             )}
 
             {/* Ta 骰子 */}
-            <div className={`absolute -bottom-2 -right-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl ${isDiceSpinning ? 'animate-spin-fast' : ''}`}>
+            <motion.div
+              animate={isDiceSpinning ? { rotate: [0, 360] } : { rotate: 0 }}
+              transition={isDiceSpinning ? { duration: 0.4, repeat: Infinity, ease: 'linear' } : { duration: 0.3 }}
+              className="absolute -bottom-2 -right-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl"
+            >
               {isDiceSpinning ? '🎲' : ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][taDice] || '⚅'}
-            </div>
+            </motion.div>
           </div>
 
           {/* Ta 气泡（分段展现） */}
@@ -2873,9 +2877,13 @@ function GameView({
                 </div>
               )}
             </AnimatePresence>
-            <div className={`absolute -top-2 -left-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl ${isDiceSpinning ? 'animate-spin-fast' : ''}`}>
+            <motion.div
+              animate={isDiceSpinning ? { rotate: [0, -360] } : { rotate: 0 }}
+              transition={isDiceSpinning ? { duration: 0.4, repeat: Infinity, ease: 'linear' } : { duration: 0.3 }}
+              className="absolute -top-2 -left-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl"
+            >
               {isDiceSpinning ? '🎲' : ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][myDice] || '⚁'}
-            </div>
+            </motion.div>
           </div>
         </div>
 
