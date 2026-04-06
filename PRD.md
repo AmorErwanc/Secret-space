@@ -1,10 +1,11 @@
 # 羁绊空间 · Ta 的隐秘角落 PRD
 
-> 版本：v1.1 · 交互深化（reply-03 确认稿）
+> 版本：v1.2 · 购买流程 + 追踪分组（reply-05 确认稿）
 > 文档所有者：产品
 > 关联代码：`羁绊空间---ai-陪伴原型/src/App.tsx`、`src/types.ts`
 > 目标用户：12–18 岁泛二次元 / 年轻女性向 AI 陪伴产品"造梦次元"用户
-> 与 v1.0 的主要差异：见文末「8. 变更日志 v1.1」，核心是**解除"统一出口"强约束**、**新增羁绊档案 4 Tab 分类**、**共度片刻乙游对话体重做**、**新增「上新」运营角标配置**、**新增档案沉淀全路径规则**
+> 角色名变量：`CHARACTER_NAME`（当前 = 陆沉），代码和文案中不允许硬编码角色名
+> 货币统一：**造梦豆**（代码中所有币种文案统一为此名称，价格字段可配置）
 
 ---
 
@@ -77,15 +78,17 @@ NewDropBar 冒出 teaser + 红点徽章
 用户点击 → 进入目标页（Drop → consumed）
 ```
 
-### 2.3 自动掉落（系统侧，无需用户触发）
+### 2.3 快照与主题的触发方式（v1.2 重写）
 
-以下场景**不走 Job**，由系统直接掉 Drop：
+**v1.2 关键变更**：删除所有自动掉落定时器。所有内容都由用户主动触发。
 
-| 来源 | 频率（原型模拟） | 生产侧建议 |
-|---|---|---|
-| `ta_moment_snapshot` | 每 10s（仅 taMomentState=active 时） | 每 3h 一次 |
-| `ta_world_browser` | 每 20s | 每日 1 次 |
-| `ta_world_shopping` | 每 25s | 每日 1 次 |
+| 来源 | 触发方式 | 原型模拟 | 生产侧 |
+|---|---|---|---|
+| `ta_moment_snapshot` | 购买时推首张 + MomentView 手动刷新第 2/3 张 | 手动按钮 | 后端定时 3h/6h 推送 |
+| `ta_world_browser` | 用户购买 → `startJob('ta_world_browser')` → 生成 | 购买触发 | 后端 LLM 生成 |
+| `ta_world_shopping` | 用户购买 → `startJob('ta_world_shopping')` → 生成 | 购买触发 | 后端 LLM 生成 |
+
+**已删除**：`ta_world_*` 的"每日 1 次自动掉落"概念。Ta 的世界主题为一次性购买生成，每次购买内容不同，用户想看新的就再买一次。
 
 ---
 
@@ -198,16 +201,30 @@ NewDropBar 冒出 teaser + 红点徽章
 
 ---
 
-### 3.5 Ta 的此刻（MomentView）
+### 3.5 Ta 的此刻（MomentView）· v1.2 追踪规则重写
+
+**追踪时长**：12h（v1.2 从 24h 缩短为 12h）
+
+**快照规则**（一次购买产生 3 次快照）：
+
+| 时间点 | 快照 | 说明 |
+|---|---|---|
+| 购买时（T=0） | 第 1 次 | 生成首张快照 + 3h 内的状态 JSON（心率/心情/地点/活动） |
+| T+3h | 第 2 次 | 生成第 2 张快照 + 后续 3h 的状态 JSON |
+| T+6h | 第 3 次 | 生成最后一张快照 + 剩余 6h 的状态 JSON |
+
+原型阶段模拟：购买时立即推第 1 张，MomentView 内提供**手动刷新按钮**让用户模拟第 2/3 次快照（C 方案，不用定时器）。
 
 **入口路径**：
-1. 首页 CTA（unpaid）→ PurchaseSheet → 确认 → `startJob('ta_moment_purchase')` → GenerationLoadingView → Drop(ta_moment_first) → NewDropBar 点击 → MomentView
+1. 首页 CTA（unpaid）→ PurchaseSheet → 确认 → `startJob('ta_moment_purchase')` → GenerationLoadingView → Drop(ta_moment_first) → MomentView
 2. 首页 CTA（active）→ 直接进入 MomentView
-3. 自动掉落 `ta_moment_snapshot` Drop → NewDropBar 点击 → MomentView
+3. 手动刷新（MomentView 内按钮）→ 模拟第 2/3 次快照
 
-**页面内容**：保留老原型视觉（时间线 + 状态卡 + 追踪按钮）。**删除**"未说出口"入口。追踪结果仍由 `showTrackingResult` 浮层触发。
+**页面内容**：保留老原型视觉（时间线 + 状态卡 + 追踪按钮）。**删除**"未说出口"入口。新增**刷新快照按钮**（模拟 3h 后的下一次快照，有次数上限）。
 
-**退出时**：若用户查看了某个快照但没点「带去聊天」→ `addClue(...)` 加入抽屉。
+**退出时**：若用户查看了追踪记录但没点「带去聊天」→ `addClue(...)` 加入抽屉。
+
+**「带去聊天」粒度**：以**一次追踪记录**为单位（一次购买 = 一条追踪记录 = 包含 1-3 张快照），不是单张快照级别。
 
 ---
 
@@ -298,25 +315,56 @@ NewDropBar 冒出 teaser + 红点徽章
 
 ---
 
-### 3.8 Ta 的世界 · 浏览器记录（TaWorldBrowserView）
+### 3.8 Ta 的世界 · 购买流程（v1.2 重写）
+
+**v1.2 关键变更**：Ta 的世界两个主题不再是系统自动掉落/日更，改为**用户主动购买 → 一次性生成内容**。
+
+**购买弹窗 `TaWorldPurchaseSheet`**：
+
+首页 Ta 的世界卡片点击 → 弹出底部 Sheet（和 PurchaseSheet / DateSheet 风格一致）
+
+| 字段 | 浏览器 | 购物清单 |
+|---|---|---|
+| 主题图标 | `Globe`（橙色） | `ShoppingBag`（粉色） |
+| 主标题 | 偷看{角色名}的浏览器记录 | 偷翻{角色名}的购物清单 |
+| 副标题 | 他以为删了就没人知道… | 他嘴上说没买什么，购物车不这么想 |
+| CTA 按钮 | 立即查看 | 立即查看 |
+| 价格（CTA 下方小字） | {price} 造梦豆 | {price} 造梦豆 |
+| 次级按钮 | 再想想 | 再想想 |
+| 背景渐变 | `from-orange-50 to-amber-50` | `from-pink-50 to-rose-50` |
+
+**价格字段**：由 `TA_WORLD_PURCHASE_CONFIGS[theme].price` 配置，浏览器 15 豆，购物清单 10 豆（可随时调整）。
+
+**购买后流程**：
+```
+TaWorldPurchaseSheet CTA「立即查看」
+  → startJob('ta_world_browser' / 'ta_world_shopping')
+  → GenerationLoadingView（复用通用等待页，LOADING_CONFIGS 有对应配置）
+  ├── 用户守到底 → 直接跳 TaWorldBrowserView / TaWorldShoppingView
+  └── 用户点 × → Drop 落新事件，回首页
+```
+
+**重复购买规则**：每次购买都消耗造梦豆，每次生成的内容不同。无"今日已购免费重看"机制。
+
+**弹窗中不包含**：信息面板、更新频率描述、预计条数（因为是一次性生成，不是订阅式）。
+
+#### 3.8.1 TaWorldBrowserView
 
 **模拟浏览器界面**：
 - 顶部：地址栏 + 标签栏
 - 主体：5–8 条浏览记录列表（时间 / 标题 / URL / favicon）
-- 内容暗示"陆沉偷偷在搜跟用户相关的东西"（示例："xx 市第三高中校花"、"女生送什么礼物最走心"）
+- 内容暗示"角色偷偷在搜跟用户相关的东西"
 - 顶部返回 → home
 - 底部固定「带去聊天」按钮 → `sendClueDirect(...)` + toast
 - 退出时若没点 → `addClue(...)`
 
----
-
-### 3.9 Ta 的世界 · 购物清单（TaWorldShoppingView）
+#### 3.8.2 TaWorldShoppingView
 
 **模拟购物车**：
-- 标题「陆沉的购物车（偷偷看看）」
+- 标题「{角色名}的购物车（偷偷看看）」
 - 5 件商品卡（缩略图 / 名字 / 价格 / 加入时间）
 - 商品设计让人觉得"是给你买的但他嘴硬"
-- 底部固定「带去聊天」行为同 3.8
+- 底部固定「带去聊天」行为同 3.8.1
 
 ---
 
@@ -547,3 +595,14 @@ NewDropBar 冒出 teaser + 红点徽章
   7. **羁绊档案 4 Tab 分类** + 右上漏斗筛选 + 收藏字段 + **每条线索一次性带去聊天**（按钮置灰 + 说明文案）
   8. **types.ts 新增**：`ArchiveEntry` / `UpNewBadgeConfig` / `ARCHIVE_TAB_OF_SOURCE` / `Drop.snapshot_summary/favorited/archived_at` / `LoadingConfig.exit_hint/stay_reward_hint/exit_behavior`
   9. **LOADING_CONFIGS 四套文案全量升级**，所有 exit/bottom/stay 文案走配置，不再硬编码
+- **v1.2** · 购买流程 + 追踪分组（reply-05 确认稿）：
+  1. **角色名变量化**：新增 `CHARACTER_NAME` 常量，代码和文案中不允许硬编码角色名
+  2. **货币统一为「造梦豆」**，价格字段走 `TA_WORLD_PURCHASE_CONFIGS[theme].price` 可配置
+  3. **Ta 的此刻 12h 追踪**（从 24h 缩短为 12h），3 次快照：购买时 + 3h + 6h
+  4. **删除所有自动掉落定时器**，Ta 的世界改为购买触发，ta_moment_snapshot 改为 MomentView 手动刷新
+  5. **新增 TaWorldPurchaseSheet 购买弹窗**，CTA「立即查看」+ 价格小字，无信息面板
+  6. **JobType 新增** `ta_world_browser` / `ta_world_shopping`，LOADING_CONFIGS 新增 2 套
+  7. **LOADING_CONFIGS 文案笼统化**，不再写太具体的等待描述（因生成内容不确定）
+  8. **ArchiveEntry 新增 `tracking_session_id`**，用于 Ta 的此刻档案分组渲染
+  9. **Ta 的此刻「带去聊天」粒度**：一条追踪记录级别（不是单张快照级别）
+  10. **羁绊档案预埋 demo 数据**，首次进入即有内容可看

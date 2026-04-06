@@ -53,6 +53,8 @@ import {
   UP_NEW_BADGES,
   LOADING_CONFIGS,
   SOURCE_LABEL,
+  CHARACTER_NAME,
+  TA_WORLD_PURCHASE_CONFIGS,
   pickTeaser,
   genId,
 } from './types';
@@ -167,12 +169,16 @@ export default function App() {
         date: 'date_ready',
         game_scene: 'game_scene_ready',
         game_settlement: 'game_settlement_ready',
+        ta_world_browser: 'ta_world_browser',
+        ta_world_shopping: 'ta_world_shopping',
       };
       const targetMap: Record<JobType, View> = {
         ta_moment_purchase: 'moment',
         date: 'date_result',
         game_scene: 'game_truth_or_dare',
         game_settlement: 'game_settlement',
+        ta_world_browser: 'ta_world_browser',
+        ta_world_shopping: 'ta_world_shopping',
       };
       const source = sourceMap[jobType];
       const dropId = genId('drop');
@@ -2664,6 +2670,7 @@ function GenerationLoadingView({ job, onExit }: { job: Job; onExit: () => void }
     date: 'from-orange-200/95 via-amber-100/95 to-rose-200/95',
     game_scene: 'from-indigo-200/95 via-purple-200/95 to-blue-200/95',
     game_settlement: 'from-amber-200/95 via-orange-100/95 to-yellow-100/95',
+    ta_world: 'from-cyan-200/95 via-teal-100/95 to-blue-200/95',
   };
 
   const themeDot: Record<string, string> = {
@@ -2671,6 +2678,7 @@ function GenerationLoadingView({ job, onExit }: { job: Job; onExit: () => void }
     date: 'bg-orange-400',
     game_scene: 'bg-indigo-400',
     game_settlement: 'bg-amber-400',
+    ta_world: 'bg-teal-400',
   };
 
   return (
