@@ -976,7 +976,7 @@ function OpeningView({ onDone }: { onDone: () => void }) {
             </p>
             <div className="w-12 h-[1px] bg-rose-200 my-6" />
             <p className="text-xs text-rose-700/70 text-center leading-loose tracking-wider">
-              这里是陆沉的隐秘角落，
+              这里是 Ta 的隐秘角落，
               <br />
               他还不知道你能看见。
             </p>
@@ -1110,7 +1110,7 @@ function HomeView({
               />
             </div>
             <div className="drop-shadow-md">
-              <p className="text-sm font-bold text-white">陆沉</p>
+              <p className="text-sm font-bold text-white">{CHARACTER_NAME}</p>
               <p className="text-pink-100/90 text-[11px] mt-0.5">相识 128 天</p>
             </div>
           </div>
@@ -1159,7 +1159,7 @@ function HomeView({
                   <div className="flex items-center gap-2">
                     <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
                     <span className="text-xs text-pink-950 font-bold tracking-wide">
-                      实时追踪中 · 陆沉
+                      实时追踪中 · {CHARACTER_NAME}
                     </span>
                   </div>
                   <Sparkles size={16} className="text-pink-400 animate-pulse" />
@@ -1177,7 +1177,7 @@ function HomeView({
                       className="space-y-1"
                     >
                       <p className="text-base font-bold text-pink-950 leading-snug">
-                        陆沉 ·{' '}
+                        {CHARACTER_NAME} ·{' '}
                         <span className="text-pink-600 underline underline-offset-4">
                           {latestMomentSummary.location}
                         </span>
@@ -1985,7 +1985,7 @@ function MomentView({
 //
 // 视觉区分（不可偏移）：
 //  - 旁白：屏幕中下偏上，淡金细衬线 + 0.4 透明阴影，无头像、无边框
-//  - 角色气泡：屏幕底部，玻璃拟态 + 头像 + 「陆沉：」前缀，白字 sans-serif
+//  - 角色气泡：屏幕底部，玻璃拟态 + 头像 + 「{角色名}：」前缀，白字 sans-serif
 // ============================================================
 interface DateResultViewProps {
   place: string;
@@ -2997,7 +2997,7 @@ function TaWorldBrowserView({ onBack, onTakeToChat }: TaWorldBrowserViewProps) {
         </button>
         <div className="flex-1 mx-3 bg-slate-100 rounded-full px-3 py-1.5 flex items-center gap-2">
           <Search size={12} className="text-slate-400" />
-          <span className="text-[11px] text-slate-500 truncate">陆沉 · Chrome · 最近 24h</span>
+          <span className="text-[11px] text-slate-500 truncate">{CHARACTER_NAME} · Chrome · 最近浏览</span>
         </div>
         <Globe size={18} className="text-slate-500" />
       </header>
@@ -3071,7 +3071,7 @@ function TaWorldShoppingView({ onBack, onTakeToChat }: TaWorldShoppingViewProps)
         >
           <ChevronLeft size={20} className="text-pink-900" />
         </button>
-        <p className="text-xs font-bold text-pink-900 tracking-widest">陆沉的购物车（偷偷看看）</p>
+        <p className="text-xs font-bold text-pink-900 tracking-widest">{CHARACTER_NAME}的购物车（偷偷看看）</p>
         <ShoppingBag size={18} className="text-pink-500" />
       </header>
 
@@ -3245,29 +3245,15 @@ function PurchaseSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose:
           <h3 className="text-base font-bold text-pink-950">开启 12h 深度追踪</h3>
         </div>
         <p className="text-xs text-pink-900/60 leading-relaxed mb-5">
-          连接 Ta 的此刻频段，在接下来 12 小时内，你可以持续收到来自陆沉的私密快照。
+          连接 Ta 的此刻频段，在接下来 12 小时内，你可以持续看到 Ta 的实时状态。
         </p>
-
-        <div className="bg-pink-50 rounded-2xl p-4 mb-5 space-y-2">
-          <div className="flex justify-between text-xs">
-            <span className="text-pink-900/60">首次建立通道</span>
-            <span className="font-bold text-pink-950">生成第一张快照</span>
-          </div>
-          <div className="flex justify-between text-xs">
-            <span className="text-pink-900/60">持续时长</span>
-            <span className="font-bold text-pink-950">12 小时</span>
-          </div>
-          <div className="flex justify-between text-xs">
-            <span className="text-pink-900/60">消耗</span>
-            <span className="font-bold text-rose-500">200 造梦豆</span>
-          </div>
-        </div>
 
         <button
           onClick={onConfirm}
-          className="w-full py-3.5 bg-gradient-to-r from-pink-400 to-rose-400 text-white text-sm font-bold rounded-full shadow-lg shadow-pink-200/60 active:scale-95 transition-transform"
+          className="w-full py-3.5 bg-gradient-to-r from-pink-400 to-rose-400 text-white text-sm font-bold rounded-full shadow-lg shadow-pink-200/60 active:scale-95 transition-transform flex flex-col items-center"
         >
-          开启深度追踪
+          <span>开启深度追踪</span>
+          <span className="text-[10px] text-white/80 font-normal mt-0.5">200 造梦豆</span>
         </button>
         <button
           onClick={onClose}
@@ -3508,10 +3494,13 @@ function DateSheet({
 
         <button
           onClick={onConfirm}
-          className="w-full py-3.5 bg-gradient-to-r from-orange-400 to-rose-400 text-white text-sm font-bold rounded-full shadow-lg shadow-orange-200/60 active:scale-95 transition-transform flex items-center justify-center gap-2"
+          className="w-full py-3.5 bg-gradient-to-r from-orange-400 to-rose-400 text-white text-sm font-bold rounded-full shadow-lg shadow-orange-200/60 active:scale-95 transition-transform flex flex-col items-center"
         >
-          <Heart size={14} />
-          {dateOption === 'ta_led' ? '交给他' : '约他'}
+          <span className="flex items-center gap-1.5">
+            <Heart size={14} />
+            {dateOption === 'ta_led' ? '交给 Ta' : '约 Ta'}
+          </span>
+          <span className="text-[10px] text-white/80 font-normal mt-0.5">15 造梦豆</span>
         </button>
       </motion.div>
     </motion.div>
@@ -3539,7 +3528,7 @@ function GameSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose: () 
         className="w-full bg-gradient-to-b from-purple-50 to-indigo-50 rounded-t-3xl p-6 pb-8"
       >
         <div className="w-10 h-1 bg-purple-200 rounded-full mx-auto mb-4" />
-        <h3 className="text-base font-bold text-purple-950 mb-1">挑一个和陆沉的小游戏</h3>
+        <h3 className="text-base font-bold text-purple-950 mb-1">挑一个和 Ta 的小游戏</h3>
         <p className="text-[11px] text-purple-700/60 mb-5">今天想怎么和他一起杀时间？</p>
 
         <div className="space-y-3 mb-5">
@@ -3566,10 +3555,13 @@ function GameSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose: () 
 
         <button
           onClick={onConfirm}
-          className="w-full py-3.5 bg-gradient-to-r from-purple-400 to-indigo-400 text-white text-sm font-bold rounded-full shadow-lg shadow-purple-200/60 active:scale-95 transition-transform flex items-center justify-center gap-2"
+          className="w-full py-3.5 bg-gradient-to-r from-purple-400 to-indigo-400 text-white text-sm font-bold rounded-full shadow-lg shadow-purple-200/60 active:scale-95 transition-transform flex flex-col items-center"
         >
-          <Gamepad2 size={14} />
-          开始一局
+          <span className="flex items-center gap-1.5">
+            <Gamepad2 size={14} />
+            开始一局
+          </span>
+          <span className="text-[10px] text-white/80 font-normal mt-0.5">15 造梦豆</span>
         </button>
       </motion.div>
     </motion.div>
