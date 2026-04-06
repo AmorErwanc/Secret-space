@@ -606,23 +606,216 @@ TaWorldPurchaseSheet CTA「立即查看」
 
 ---
 
-## 7. 本期原型局限与生产化 TODO
+## 7. Ta 的此刻 · 技术实现方案（v1.2 定稿）
+
+### 7.1 整体架构
+
+```
+用户购买 Ta 的此刻（200 造梦豆）
+  ↓
+后端创建 12h 追踪 Session
+  ├── T=0：Step 0 + Step 1 → 推送第 1 批状态节点 + 第 1 个追踪定格
+  ├── T+3h：检查缓存策略 → Step 0（可选）+ Step 1 → 推送第 2 批 + 第 2 个定格
+  └── T+6h：同上 → 推送第 3 批 + 第 3 个定格 → 追踪结束
+```
+
+### 7.2 工作流步骤
+
+**选工作流（Workflow），不选 Agent**。理由：输出结构固定、不需要工具调用、单轮 LLM 即可完成。
+
+#### Step 0 · 记忆摘要提取（可缓存）
+
+**输入**：用户与角色最近 N 条对话原文（或已有摘要 + 增量对话）
+
+**缓存策略**：3h 内有效；若 3h 内用户与角色会话轮次 > 15，则重新提取；否则复用上次结果。
+
+**LLM 模型**：DeepSeek V3.2（`deepseek-chat`）
+
+**System Prompt**：
+```
+你是一个对话分析器。请从以下角色与用户的近期对话中，提取出以下结构化信息。
+输出严格 YAML，不要任何解释。
+```
+
+**输出格式（YAML）**：
+```yaml
+relationship_stage: 暧昧          # 当前关系阶段
+user_recent_topics: 考试、生日     # 用户最近提到的关键话题（顿号分隔）
+user_emotional_state: 有点焦虑     # 用户最近的情绪倾向
+memorable_details: 她说喜欢哈密瓜、她提过想去海边  # 角色应该"记住"的细节（顿号分隔）
+last_interaction_tone: 深夜倾诉    # 上一次对话的氛围
+```
+
+**对应 TypeScript 类型**：`MemoryContext`（5 个纯字符串字段，无嵌套）
+
+#### Step 1 · 快照生成（每次追踪调用 1 次）
+
+**输入**（≈ 800 tokens）：
+- 角色人设（`character_profile`）— 固定
+- 记忆摘要（`memory_context`）— Step 0 输出 / 缓存
+- 上次状态摘要（`summary_for_next`）— 上一次 Step 1 输出的最后一个字段，首次为"无"，≤ 50 字
+- 当前时段（`time_period`）— 凌晨/早晨/中午/下午/傍晚/深夜
+- 是否生成场景图（`should_generate_image`）— 第 1 次 true，后续后端决定（建议 30% 概率）
+
+**LLM 模型**：DeepSeek V3.2（`deepseek-chat`）
+
+**System Prompt**：
+```
+你是「{角色名}」的内心世界模拟器。
+
+核心规则：
+1. 角色不知道用户能看到这些内容，表现自然不刻意
+2. 内心独白暗示他在想用户，含蓄程度由 relationship_stage 决定：
+   - 陌生/暧昧：很含蓄，只是偶尔想起
+   - 热恋：更直白，想见她、想听她声音
+   - 冷战：纠结、后悔、但嘴硬不说
+3. hidden_detail 必须很短（1 句话），是一个钩子暗示，不展开
+4. 每次场景必须和上一次不同
+5. 环境描写要有氛围感（灯光、声音、温度）
+6. 随身物品要有暗示性细节
+7. 如果 should_generate_image 为 true，image_desc 需要描述场景画面；为 false 则省略此字段
+
+角色人设：
+{character_profile}
+
+用户记忆摘要：
+{memory_context}
+
+上一次快照摘要：
+{summary_for_next}
+
+当前时段：{time_period}
+是否生成场景图：{should_generate_image}
+
+输出严格 YAML，不要任何解释。
+```
+
+**输出格式（YAML，≈ 500 tokens）**：
+```yaml
+status_nodes:
+  - time: "14:00"
+    location: 私人画室
+    activity: 对着画布发呆，颜料干了也没注意
+    mood: 走神
+    mood_emoji: "😶"
+    heart_rate: 72
+    inner_thought: 她今天有没有好好吃饭...
+
+  - time: "14:35"
+    location: 私人画室
+    activity: 拿起手机点开了你的对话框，打了几个字又删掉
+    mood: 纠结
+    mood_emoji: "🫠"
+    heart_rate: 88
+    inner_thought: 算了，怕打扰她
+
+  - time: "15:10"
+    location: 画室门口
+    activity: 披了件外套准备出门
+    mood: 下定决心
+    mood_emoji: "😤"
+    heart_rate: 78
+    inner_thought: 上次她说想吃哈密瓜来着
+
+snapshot:
+  inner_voice: |
+    刚才画到一半突然走神了。
+    脑子里莫名其妙冒出来她上次笑的样子。
+    那个笑——算了不想了，越想越画不下去。
+  activity_detail: 坐在画架前，左手沾着干掉的群青色颜料
+  environment: 画室很安静，只有空调的嗡嗡声，窗帘半拉着
+  belongings: 一杯冷掉的美式、手机反扣在桌上、画了一半的风景
+  hidden_detail: 他删掉了一条写了一半的消息草稿
+  heart_rate: 72
+  image_desc: 一个年轻男人坐在画架前发呆，手上沾着颜料，阳光从窗帘缝隙照进来
+
+summary_for_next: 下午在画室画画走神想起她，犹豫要不要发消息最后没发，出门买东西
+```
+
+**对应 TypeScript 类型**：`MomentCallResponse`（`status_nodes: StatusNode[]` + `snapshot: TrackingSnapshot` + `summary_for_next: string`）
+
+#### Step 2 · 后处理
+
+```
+LLM YAML 输出
+  ↓
+正则提取 YAML 内容块（去掉 ```yaml ``` 包裹）
+  ↓
+js-yaml / Python yaml.safe_load 解析
+  ↓ 失败
+json-repair 服务兜底（POST api.ideaflow.games/json-repair/repair）
+  ↓ 仍然失败
+用默认值填充 + 记日志告警
+  ↓
+如果 snapshot.image_desc 存在 → Step 2a 生图转写工作流
+  ↓
+存入 DB + 推送前端
+```
+
+#### Step 2a · 生图转写（已有类似工作流，复用）
+
+```
+image_desc（LLM 输出的场景描述）
+  ↓
+LLM 调用：转写为生图提示词（加入角色外貌关键词 + 画风约束）
+  ↓
+传入角色参考图 + 生图提示词 → 生图模型（Gemini / SDXL）
+  ↓
+图片 URL 回填到 snapshot 数据
+```
+
+### 7.3 成本估算（DeepSeek V3.2）
+
+| 调用 | input tokens | output tokens | 费用 |
+|---|---|---|---|
+| Step 0 记忆摘要提取 × 1~2 次/追踪 | ~1500 | ~100 | ¥0.002 |
+| Step 1 快照生成 × 3 次/追踪 | ~800 × 3 | ~500 × 3 | ¥0.005 |
+| Step 2a 生图转写 × 1~2 次/追踪 | ~200 × 2 | ~100 × 2 | ¥0.001 |
+| **单次 12h 追踪总计** | | | **≈ ¥0.008** |
+
+### 7.4 前端渲染规则
+
+| 项 | 原型阶段 | 生产化 |
+|---|---|---|
+| 状态节点切换间隔 | 30s（压缩体验） | 按真实时段推送（几十分钟） |
+| 心率波动 | 代码层每 1.5s 在基准值 ±5 BPM 随机 | 同（不依赖 LLM） |
+| 心跳动效速率 | `60000 / displayHR` ms/跳 | 同 |
+| 追踪定格通知 | 手动刷新按钮模拟 | 后端 3h/6h 定时推送 → 新事件 |
+| 图片 | picsum 占位 | LLM 生图（Step 2a）|
+| 数据持久化 | 内存 state（刷新丢失） | 后端 DB |
+
+### 7.5 数据结构汇总
+
+```ts
+// types.ts 中已定义
+interface StatusNode { time, location, activity, mood, mood_emoji, heart_rate, inner_thought }
+interface TrackingSnapshot { inner_voice, activity_detail, environment, belongings, hidden_detail, heart_rate, image_desc? }
+interface MomentCallResponse { status_nodes: StatusNode[], snapshot: TrackingSnapshot, summary_for_next: string }
+```
+
+Mock 数据池：`MOCK_MOMENT_RESPONSES`（6 套，覆盖画室/超市/客厅/早晨/午间/深夜场景）
+
+---
+
+## 8. 本期原型局限与生产化 TODO
 
 | 项 | 原型现状 | 生产化要求 |
 |---|---|---|
 | Job 调度 | 前端 setTimeout 模拟 | 后端任务队列（Celery / BullMQ / 自研），WebSocket 推送状态 |
 | Drop 持久化 | 内存 state | 后端存表，支持跨会话/跨设备 |
-| 自动掉落 | 前端 10s/20s/25s | 后端定时任务（3h / 每日） |
+| Ta 的此刻快照 | 前端 mock 池 + 手动刷新 | 后端 3h 定时 LLM 调用 → WebSocket 推送 |
+| Ta 的世界内容 | mock 数据 | 用户购买 → 后端 LLM 生成结构化内容 → 前端模板渲染 |
 | Teaser 池 | 硬编码在 `DROP_TEASER_POOLS` | 运营可配（后台 CMS） |
-| Ta 的世界内容 | mock 数据 | 模型实时生成结构化 JSON → 前端模板渲染 |
 | 代币/通行证 | 占位字段 | 接入真实计费与权益系统 |
 | ChatTrigger 幂等 | 前端生成 trigger_id | 后端去重 + 主聊消费落盘 |
 | Game 对局 | 单轮 + 简化动画 | 多轮骰子/卡牌交互完整还原 |
-| DateResult AVG | 4 段点击推进 | 完整分镜切换 + 立绘 |
+| DateResult AVG | mock 预设剧情 | 后端 LLM 生成 `{scenes}` 结构 → 前端渲染 |
+| 生图 | picsum 占位 | Step 2a 生图工作流（LLM 转写 + 角色参考图 + 生图模型）|
+| 记忆摘要 | 不提取（mock） | Step 0 LLM 提取 + 缓存 + 15 轮阈值刷新 |
 
 ---
 
-## 8. 变更日志
+## 9. 变更日志
 
 - **v1.0** · 基线原型：本期交付 Ta 的隐秘角落全量页面 + 异步事件中心骨架
 - **v1.1** · 交互深化（reply-03 确认稿）：
