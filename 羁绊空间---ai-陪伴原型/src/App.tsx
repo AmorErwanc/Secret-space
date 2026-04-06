@@ -1156,6 +1156,8 @@ function HomeView({
 // 按 tracking_session_id 分组，组标题只显示时间，组内倒序
 // 「带去聊天」放在追踪记录（组）级别
 // ============================================================
+// v1.2 修正：每条追踪记录独立可点击跳结果页 + 独立带去聊天
+// 保留分组视觉（虚线分隔 + 组标题），但操作粒度是每条记录
 function TaMomentGroupedList({
   entries,
   onFavorite,
@@ -1169,7 +1171,6 @@ function TaMomentGroupedList({
   onViewDetail: (entry: ArchiveEntry) => void;
   showToast: (msg: string) => void;
 }) {
-  // 按 tracking_session_id 分组（无 session 的算独立组）
   const groups = useMemo(() => {
     const map = new Map<string, ArchiveEntry[]>();
     entries.forEach((e) => {
@@ -1177,29 +1178,21 @@ function TaMomentGroupedList({
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(e);
     });
-    // 每组按 created_at 倒序（新的在前）
     const result: { sessionId: string; items: ArchiveEntry[]; sessionTime: number }[] = [];
     map.forEach((items, sessionId) => {
       items.sort((a, b) => b.created_at - a.created_at);
       result.push({ sessionId, items, sessionTime: Math.min(...items.map((i) => i.created_at)) });
     });
-    // 组间按最早时间倒序
     result.sort((a, b) => b.sessionTime - a.sessionTime);
     return result;
   }, [entries]);
-
-  // 组级别的 clue_sent 判断：组内任意一条 clue_sent=true 则整组算已带去
-  const isGroupSent = (items: ArchiveEntry[]) => items.some((e) => e.clue_sent);
 
   return (
     <div className="space-y-5">
       {groups.map((group, gIdx) => (
         <div key={group.sessionId}>
-          {/* 组标题：只显示时间，点击跳 MomentView */}
-          <div
-            onClick={() => onViewDetail(group.items[0])}
-            className="flex items-center gap-2 mb-2 px-1 cursor-pointer active:opacity-70 transition-opacity"
-          >
+          {/* 组标题 */}
+          <div className="flex items-center gap-2 mb-2 px-1">
             <Activity size={12} className="text-pink-400" />
             <p className="text-[10px] text-rose-700/70 font-bold">
               {new Date(group.sessionTime).toLocaleDateString('zh-CN', {
@@ -1213,12 +1206,15 @@ function TaMomentGroupedList({
             <span className="text-[9px] text-rose-400/50">{group.items.length} 张快照</span>
           </div>
 
-          {/* 组内快照列表，用虚线分隔 */}
+          {/* 组内每条追踪记录：独立可点击 + 独立带去聊天 */}
           <div className="bg-white/70 backdrop-blur-md border border-rose-100/50 rounded-2xl overflow-hidden shadow-sm">
             {group.items.map((entry, idx) => (
               <div key={entry.entry_id}>
                 {idx > 0 && <div className="border-t border-dashed border-rose-200/60 mx-4" />}
-                <div className="p-3 flex gap-3">
+                <div
+                  onClick={() => onViewDetail(entry)}
+                  className="p-3 flex gap-3 cursor-pointer active:bg-rose-50/50 transition-colors"
+                >
                   <div className="w-12 h-14 rounded-lg bg-rose-50 overflow-hidden flex-shrink-0">
                     <img
                       src={`https://picsum.photos/seed/${entry.record_id}/150/180`}
@@ -1230,7 +1226,7 @@ function TaMomentGroupedList({
                     <div className="flex items-center justify-between">
                       <p className="text-[11px] font-bold text-rose-950 truncate">{entry.title}</p>
                       <button
-                        onClick={() => onFavorite(entry.entry_id)}
+                        onClick={(e) => { e.stopPropagation(); onFavorite(entry.entry_id); }}
                         className="w-7 h-7 flex items-center justify-center active:scale-90"
                       >
                         <Star
@@ -1243,44 +1239,36 @@ function TaMomentGroupedList({
                     {entry.subtitle && (
                       <p className="text-[9px] text-rose-700/60 truncate">{entry.subtitle}</p>
                     )}
-                    <p className="text-[8px] text-rose-400/50 mt-0.5">
-                      {new Date(entry.created_at).toLocaleTimeString('zh-CN', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </p>
+                    <div className="flex items-center justify-between mt-1">
+                      <p className="text-[8px] text-rose-400/50">
+                        {new Date(entry.created_at).toLocaleTimeString('zh-CN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </p>
+                      {/* 每条记录独立「带去聊天」 */}
+                      {entry.clue_sent ? (
+                        <span className="text-[8px] text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">
+                          已带去聊天
+                        </span>
+                      ) : (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onTakeToChat(entry);
+                            showToast('已带去聊天，回到主线对话即可展开');
+                          }}
+                          className="px-2 py-0.5 rounded-full text-[8px] font-bold bg-gradient-to-r from-rose-400 to-pink-400 text-white active:scale-95 transition-transform flex items-center gap-0.5"
+                        >
+                          <Send size={8} />
+                          带去聊天
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
             ))}
-
-            {/* 组级「带去聊天」 */}
-            <div className="px-3 pb-3 pt-1 border-t border-rose-100/40">
-              {isGroupSent(group.items) ? (
-                <div>
-                  <button
-                    disabled
-                    className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-400 cursor-not-allowed"
-                  >
-                    已带去聊天
-                  </button>
-                  <p className="text-[8px] text-gray-400 mt-1">
-                    这条追踪记录已带去过聊天了 · 每段羁绊只能展开一次
-                  </p>
-                </div>
-              ) : (
-                <button
-                  onClick={() => {
-                    onTakeToChat(group.items[0]); // 用组内第一条触发
-                    showToast('已带去聊天，回到主线对话即可展开');
-                  }}
-                  className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-rose-400 to-pink-400 text-white shadow-sm active:scale-95 transition-transform flex items-center gap-1"
-                >
-                  <Send size={10} />
-                  带去聊天
-                </button>
-              )}
-            </div>
           </div>
 
           {/* 组间分界线 */}
