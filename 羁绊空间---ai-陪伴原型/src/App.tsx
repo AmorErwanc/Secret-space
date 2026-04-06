@@ -208,6 +208,8 @@ export default function App() {
   const [isDiceSpinning, setIsDiceSpinning] = useState(false);
   const [gameWinner, setGameWinner] = useState<'ta' | 'me' | null>(null);
   const [showEmojiFeedback, setShowEmojiFeedback] = useState(false);
+  // 是否有进行中的游戏会话
+  const [gameSessionActive, setGameSessionActive] = useState(false);
 
   // toast
   const [toast, setToast] = useState<{ show: boolean; message: string }>({ show: false, message: '' });
@@ -521,8 +523,22 @@ export default function App() {
               onArchive={() => setCurrentView('archive')}
               onOpenMoment={() => setCurrentView('moment')}
               onPurchase={() => setShowPurchaseSheet(true)}
-              onDate={() => setShowDateSheet(true)}
-              onGame={() => setShowGameSheet(true)}
+              onDate={() => {
+                if (hasActiveDateSession) {
+                  // 有未完成的约会 → 直接恢复
+                  setCurrentView('date_result');
+                } else {
+                  setShowDateSheet(true);
+                }
+              }}
+              onGame={() => {
+                if (gameSessionActive) {
+                  // 有未完成的对局 → 直接恢复
+                  setCurrentView('game_truth_or_dare');
+                } else {
+                  setShowGameSheet(true);
+                }
+              }}
               onBrowser={() => setShowTaWorldSheet('browser')}
               onShopping={() => setShowTaWorldSheet('shopping')}
             />
@@ -646,16 +662,21 @@ export default function App() {
               setFreeRoundCount={setDateFreeRoundCount}
               onBack={() => {
                 if (!isDateReadOnly && datePhase === 'wrap_up') {
+                  // 交互完成后退出 = 结束约会，清空会话 + 进档案
                   addClue('date_ready', `你和${CHARACTER_NAME}在${selectedPlace}度过了一个${selectedAtmosphere}的${selectedScene}`);
+                  setDateTimeline(() => []);
+                  setDateCursor(-1);
+                  setDatePhase('scripted');
+                  setDateFreeRoundCount(() => 0);
                 }
+                // 非 wrap_up 退出 = 中途离开，保留状态下次恢复
                 setIsDateReadOnly(false);
                 goBack();
-                // 正常模式中途退出：不清空状态，下次可恢复
               }}
               onTakeToChat={() => {
                 sendClueDirect('date_ready');
                 setIsDateReadOnly(false);
-                // 带去聊天后清空会话（已完成）
+                // 带去聊天 = 完成，清空会话
                 setDateTimeline(() => []);
                 setDateCursor(-1);
                 setDatePhase('scripted');
@@ -704,16 +725,19 @@ export default function App() {
               key="game_settlement"
               onTakeToChat={() => {
                 sendClueDirect('game_settlement_ready');
+                setGameSessionActive(false); // 对局完成
                 goBack();
               }}
               onReplay={() => {
                 setGameRound(1);
                 setGameState('rolling');
+                setGameSessionActive(true); // 新对局
                 setPreviousView(null);
                 setCurrentView('game_truth_or_dare');
               }}
               onBack={() => {
                 addClue('game_settlement_ready', '你们赢得了一张新的羁绊票根');
+                setGameSessionActive(false); // 对局完成
                 goBack();
               }}
             />
@@ -817,6 +841,9 @@ export default function App() {
             <GameSheet
               onConfirm={() => {
                 setShowGameSheet(false);
+                setGameSessionActive(true);
+                setGameRound(1);
+                setGameState('rolling');
                 startJob('game_scene');
               }}
               onClose={() => setShowGameSheet(false)}
