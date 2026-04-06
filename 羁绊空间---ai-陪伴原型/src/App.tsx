@@ -159,7 +159,9 @@ export default function App() {
   const [showPurchaseSheet, setShowPurchaseSheet] = useState(false);
   const [showDateSheet, setShowDateSheet] = useState(false);
   const [showGameSheet, setShowGameSheet] = useState(false);
-  const [showTrackingResult, setShowTrackingResult] = useState<number | false>(false); // false = 关闭，number = 查看第几个追踪定格
+  const [showTrackingResult, setShowTrackingResult] = useState<number | false>(false); // false = 关闭，number = 查看第几个追踪定格（当前 session）
+  // 从档案查看历史追踪记录时，用独立的 snapshot 数据（不依赖当前 session 的 trackingSnapshots）
+  const [archiveViewingSnapshot, setArchiveViewingSnapshot] = useState<{ snapshot: TrackingSnapshot; entry: ArchiveEntry } | null>(null);
   const [showDropsPanel, setShowDropsPanel] = useState(false);
   const [showCluesDrawer, setShowCluesDrawer] = useState(false);
   // v1.2: Ta 的世界购买弹窗
@@ -529,10 +531,31 @@ export default function App() {
                 );
               }}
               onViewDetail={(entry) => {
+                // ta_moment 类型：直接打开追踪结果页（历史记录查看），不跳 MomentView
+                if (entry.source_module === 'ta_moment_first' || entry.source_module === 'ta_moment_snapshot') {
+                  // 尝试从当前 session 找对应的 TrackingSnapshot
+                  const idx = archiveEntries
+                    .filter((e) => e.tab === 'ta_moment' && e.tracking_session_id === entry.tracking_session_id)
+                    .sort((a, b) => b.created_at - a.created_at)
+                    .findIndex((e) => e.entry_id === entry.entry_id);
+                  const realSnapshot = idx >= 0 ? trackingSnapshots[idx] : undefined;
+
+                  // 有真实数据用真实的，没有（demo 数据）用 mock 池 fallback
+                  const fallbackSnapshot: TrackingSnapshot = realSnapshot || {
+                    inner_voice: `他好像在想什么事情。\n但你看不太清楚他的表情。\n只是从侧面看过去，嘴角好像微微弯了一下。`,
+                    activity_detail: entry.subtitle?.split(' · ')[1] || '在做自己的事',
+                    environment: `${entry.title.replace(`${CHARACTER_NAME} · `, '')}附近，光线有些昏暗`,
+                    belongings: '手机、一杯饮料、一些你没见过的小东西',
+                    hidden_detail: '他的手机屏幕上好像有你的名字',
+                    heart_rate: 68 + Math.floor(Math.random() * 20),
+                  };
+                  setArchiveViewingSnapshot({ snapshot: fallbackSnapshot, entry });
+                  return;
+                }
+
+                // 其它类型：正常跳到对应详情页
                 const viewMap: Partial<Record<DropSource, View>> = {
                   date_ready: 'date_result',
-                  ta_moment_first: 'moment',
-                  ta_moment_snapshot: 'moment',
                   game_scene_ready: 'game_truth_or_dare',
                   game_settlement_ready: 'game_settlement',
                   ta_world_browser: 'ta_world_browser',
@@ -540,7 +563,7 @@ export default function App() {
                 };
                 const target = viewMap[entry.source_module];
                 if (target) {
-                  setPreviousView('archive'); // 记住从档案跳来的
+                  setPreviousView('archive');
                   setCurrentView(target);
                 }
               }}
@@ -773,6 +796,28 @@ export default function App() {
               onTakeToChat={() => {
                 setShowTrackingResult(false);
                 sendClueDirect('ta_moment_snapshot');
+              }}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* 从羁绊档案查看历史追踪记录（直接打开结果页，不跳 MomentView） */}
+        <AnimatePresence>
+          {archiveViewingSnapshot && (
+            <TrackingResultOverlay
+              snapshot={archiveViewingSnapshot.snapshot}
+              snapshotIndex={0}
+              archiveSnap={archiveViewingSnapshot.entry}
+              onClose={() => setArchiveViewingSnapshot(null)}
+              onTakeToChat={() => {
+                const entry = archiveViewingSnapshot.entry;
+                if (!entry.clue_sent) {
+                  sendClueDirect(entry.source_module);
+                  setArchiveEntries((prev) =>
+                    prev.map((e) => (e.entry_id === entry.entry_id ? { ...e, clue_sent: true } : e))
+                  );
+                }
+                setArchiveViewingSnapshot(null);
               }}
             />
           )}
