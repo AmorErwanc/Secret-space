@@ -163,14 +163,14 @@ export default function App() {
   // Ta 的此刻 · v1.2 最终版：状态流 + 追踪定格
   const [currentTrackingSessionId, setCurrentTrackingSessionId] = useState<string | null>(null);
   const [snapshotCount, setSnapshotCount] = useState(0);
-  // 当前正在播放的状态节点序列 + 已收集的追踪定格
-  const [statusNodes, setStatusNodes] = useState<StatusNode[]>([]);
-  const [currentNodeIndex, setCurrentNodeIndex] = useState(0);
+  // 当前状态卡（用户主动刷新，每次一个）
+  const [currentStatus, setCurrentStatus] = useState<StatusNode | null>(null);
+  const [statusRefreshCount, setStatusRefreshCount] = useState(0); // 已用刷新次数（上限5）
+  const [lastRefreshTime, setLastRefreshTime] = useState(0); // 上次刷新时间戳（冷却5分钟）
+  const [isRefreshing, setIsRefreshing] = useState(false); // 刷新中loading
   const [trackingSnapshots, setTrackingSnapshots] = useState<TrackingSnapshot[]>([]);
   // mock 数据池使用索引（避免重复）
   const mockIndexRef = useRef(0);
-  // 激活卡用当前状态节点
-  const currentStatus = statusNodes[currentNodeIndex] || null;
 
   // 浮层
   const [showPurchaseSheet, setShowPurchaseSheet] = useState(false);
@@ -415,14 +415,10 @@ export default function App() {
     const mockData = MOCK_MOMENT_RESPONSES[mockIndexRef.current % MOCK_MOMENT_RESPONSES.length];
     mockIndexRef.current += 1;
 
-    // 拼接状态节点到 timeline，并把 currentNodeIndex 跳到新批次起点
-    // 这样 Hero 卡只在新追踪结果产出后才开始流转新的那套状态节点
-    setStatusNodes((prev) => {
-      const newStartIndex = prev.length;
-      // 延迟设置 index，确保 statusNodes 已更新
-      setTimeout(() => setCurrentNodeIndex(newStartIndex), 0);
-      return [...prev, ...mockData.status_nodes];
-    });
+    // 用 mock 数据的第一个状态节点更新当前状态卡
+    if (mockData.status_nodes.length > 0) {
+      setCurrentStatus(mockData.status_nodes[0]);
+    }
     // 收集追踪定格
     setTrackingSnapshots((prev) => [...prev, mockData.snapshot]);
 
@@ -467,6 +463,25 @@ export default function App() {
       ...prev,
     ]);
     setSnapshotCount((n) => n + 1);
+  }
+
+  // 状态卡手动刷新（5次额度，5分钟冷却）
+  function refreshStatus() {
+    if (statusRefreshCount >= 5) return;
+    const now = Date.now();
+    if (now - lastRefreshTime < 5 * 60 * 1000) return; // 5分钟冷却
+    setIsRefreshing(true);
+
+    // 原型：从 mock 池随机取一个 StatusNode
+    const allNodes = MOCK_MOMENT_RESPONSES.flatMap(r => r.status_nodes);
+    const randomNode = allNodes[Math.floor(Math.random() * allNodes.length)];
+
+    setTimeout(() => {
+      setCurrentStatus(randomNode);
+      setStatusRefreshCount(n => n + 1);
+      setLastRefreshTime(Date.now());
+      setIsRefreshing(false);
+    }, 1500);
   }
 
   // ============================================================
@@ -530,7 +545,7 @@ export default function App() {
             <HomeView
               key="home"
               taMomentState={taMomentState}
-              latestMomentSummary={currentStatus ? { mood: currentStatus.mood, location: currentStatus.location, activity: currentStatus.activity } : { mood: '安静', location: '私人画室', activity: '正在构思新的作品' }}
+              latestMomentSummary={currentStatus ? { mood: currentStatus.mood, location: currentStatus.location, activity: currentStatus.activity } : { mood: '等待连接', location: '未知', activity: '尚未同频' }}
               guideStep={homeGuideStep}
               setGuideStep={setHomeGuideStep}
               onArchive={() => setCurrentView('archive')}
@@ -636,9 +651,11 @@ export default function App() {
             <MomentView
               key="moment"
               snapshotCount={snapshotCount}
-              statusNodes={statusNodes}
-              currentNodeIndex={currentNodeIndex}
-              setCurrentNodeIndex={setCurrentNodeIndex}
+              currentStatus={currentStatus}
+              statusRefreshCount={statusRefreshCount}
+              isRefreshing={isRefreshing}
+              onRefreshStatus={refreshStatus}
+              lastRefreshTime={lastRefreshTime}
               trackingSnapshots={trackingSnapshots}
               archiveSnapshots={archiveEntries.filter(
                 (e) => e.tab === 'ta_moment' && e.tracking_session_id === currentTrackingSessionId
@@ -1873,9 +1890,11 @@ function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, onViewDetail, 
 // ============================================================
 function MomentView({
   snapshotCount,
-  statusNodes,
-  currentNodeIndex,
-  setCurrentNodeIndex,
+  currentStatus,
+  statusRefreshCount,
+  isRefreshing,
+  onRefreshStatus,
+  lastRefreshTime,
   trackingSnapshots,
   archiveSnapshots,
   onBack,
@@ -1883,16 +1902,18 @@ function MomentView({
   onRefreshSnapshot,
 }: {
   snapshotCount: number;
-  statusNodes: StatusNode[];
-  currentNodeIndex: number;
-  setCurrentNodeIndex: (n: number) => void;
+  currentStatus: StatusNode | null;
+  statusRefreshCount: number;
+  isRefreshing: boolean;
+  onRefreshStatus: () => void;
+  lastRefreshTime: number;
   trackingSnapshots: TrackingSnapshot[];
   archiveSnapshots: ArchiveEntry[];
   onBack: () => void;
   onOpenTracking: (snapshotIdx: number) => void;
   onRefreshSnapshot: () => void;
 }) {
-  const node = statusNodes[currentNodeIndex] || null;
+  const node = currentStatus;
 
   // 心率实时波动（代码层，±5 BPM，每 1.5s 更新）
   const baseHR = node?.heart_rate || 72;
@@ -1907,16 +1928,6 @@ function MomentView({
 
   // 心跳动效速率（BPM → ms/跳）
   const heartbeatDuration = displayHR > 0 ? 60000 / displayHR / 1000 : 0.8;
-
-  // 状态节点自动切换（原型：每 30s 切一个，到当前批次末尾就停）
-  useEffect(() => {
-    if (statusNodes.length <= 1) return;
-    if (currentNodeIndex >= statusNodes.length - 1) return; // 已到末尾
-    const t = setInterval(() => {
-      setCurrentNodeIndex(Math.min(currentNodeIndex + 1, statusNodes.length - 1));
-    }, 30000);
-    return () => clearInterval(t);
-  }, [currentNodeIndex, statusNodes.length, setCurrentNodeIndex]);
 
   return (
     <motion.div
@@ -1962,18 +1973,18 @@ function MomentView({
               <div className="flex items-center gap-2">
                 <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
                 <span className="text-[10px] text-slate-500 font-bold tracking-wider uppercase">
-                  同频中 · {node?.time || ''}
+                  同频成功
                 </span>
               </div>
-              <span className="text-[9px] text-green-500 font-bold tracking-wider bg-green-50 px-2 py-0.5 rounded-full">
-                ● LIVE
+              <span className="text-[9px] text-pink-500 font-bold tracking-wider bg-pink-50 px-2 py-0.5 rounded-full">
+                {node?.time || ''} 捕获
               </span>
             </div>
 
             <AnimatePresence mode="wait">
               {node && (
                 <motion.div
-                  key={`node-${currentNodeIndex}`}
+                  key={`node-${node?.time || 'empty'}`}
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
@@ -2032,13 +2043,54 @@ function MomentView({
           </div>
         </div>
 
-        {/* 2. 追踪进度 + 手动刷新 */}
+        {/* 2. 状态卡刷新 */}
+        <div className="px-6 py-3 space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[10px] text-slate-500 font-medium">
+              📡 状态刷新：<span className="text-pink-500 font-bold">{statusRefreshCount} / 5</span>
+            </span>
+            {lastRefreshTime > 0 && Date.now() - lastRefreshTime < 5 * 60 * 1000 && (
+              <span className="text-[9px] text-slate-400">冷却中</span>
+            )}
+          </div>
+          {statusRefreshCount < 5 ? (
+            <button
+              onClick={onRefreshStatus}
+              disabled={isRefreshing || (lastRefreshTime > 0 && Date.now() - lastRefreshTime < 5 * 60 * 1000)}
+              className={`w-full py-2.5 text-xs font-bold rounded-full flex items-center justify-center gap-2 transition-all ${
+                isRefreshing || (lastRefreshTime > 0 && Date.now() - lastRefreshTime < 5 * 60 * 1000)
+                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-md shadow-pink-200/60 active:scale-95'
+              }`}
+            >
+              {isRefreshing ? (
+                <>
+                  <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
+                    <Sparkles size={14} />
+                  </motion.div>
+                  正在连接 Ta 的状态…
+                </>
+              ) : (
+                <>
+                  <Sparkles size={14} />
+                  刷新 Ta 的当前状态
+                </>
+              )}
+            </button>
+          ) : (
+            <div className="text-center text-[10px] text-slate-400 py-1">
+              状态刷新次数已用完
+            </div>
+          )}
+        </div>
+
+        {/* 3. 追踪进度 + 手动刷新 */}
         <div className="px-6 py-4 space-y-3">
           <div className="bg-slate-50 rounded-full py-2.5 px-4 flex items-center justify-between border border-slate-100">
             <span className="text-[11px] text-slate-500 font-medium tracking-wide">
               追踪定格：<span className="text-purple-500 font-bold">{snapshotCount} / 3</span>
             </span>
-            <span className="text-[10px] text-slate-400">12h 深度追踪中</span>
+            <span className="text-[10px] text-slate-400">定时掉落</span>
           </div>
           {/* 进度指示器已删除（用户要求） */}
           {snapshotCount < 3 && (
@@ -2047,7 +2099,7 @@ function MomentView({
               className="w-full py-3 bg-gradient-to-r from-pink-400 to-purple-400 text-white text-xs font-bold rounded-full shadow-lg shadow-pink-200/60 active:scale-95 transition-transform flex items-center justify-center gap-2"
             >
               <Sparkles size={14} />
-              刷新快照（模拟 {snapshotCount === 0 ? '3h' : '6h'} 后的第 {snapshotCount + 1} 次）
+              模拟定时掉落（第 {snapshotCount + 1} 次）
             </button>
           )}
           {snapshotCount >= 3 && (
@@ -3600,6 +3652,27 @@ function PurchaseSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose:
         <p className="text-xs text-pink-900/60 leading-relaxed mb-5">
           连接 Ta 的此刻频段，在接下来 12 小时内，你可以持续看到 Ta 的实时状态。
         </p>
+
+        <div className="bg-pink-50/80 rounded-2xl p-4 mb-5 space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-pink-100 flex items-center justify-center shrink-0">
+              <Sparkles size={14} className="text-pink-500" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-pink-950">实时状态刷新 × 5 次</p>
+              <p className="text-[10px] text-pink-700/60">主动刷新获取 Ta 此刻最新状态</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-purple-100 flex items-center justify-center shrink-0">
+              <Search size={14} className="text-purple-500" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-pink-950">深度追踪定格 × 3 次</p>
+              <p className="text-[10px] text-pink-700/60">12h 内定时掉落，捕获 Ta 的行踪和内心独白</p>
+            </div>
+          </div>
+        </div>
 
         <button
           onClick={onConfirm}
