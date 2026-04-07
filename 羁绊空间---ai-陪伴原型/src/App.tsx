@@ -1072,57 +1072,56 @@ function HomeView({
   onBrowser,
   onShopping,
 }: HomeViewProps) {
-  // 「上新」角标：从运营配置中读取，过期自动消失
   const browserUpNew = getUpNewBadge('ta_world_browser');
   const shoppingUpNew = getUpNewBadge('ta_world_shopping');
-  const banner =
-    'https://images.unsplash.com/photo-1518531933037-91b2f5f229cc?q=80&w=1000&auto=format&fit=crop';
 
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex-1 flex flex-col overflow-hidden"
+      className="flex-1 flex flex-col overflow-hidden relative"
     >
-      {/* Header */}
-      <div
-        className="relative h-64 bg-cover bg-center shrink-0"
-        style={{ backgroundImage: `url(${banner})` }}
-      >
-        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-[#FFF9F9]/30" />
-        <div className="absolute top-0 w-full flex justify-between p-4 z-50 text-white pt-14">
-          <ChevronLeft className="cursor-pointer active:scale-90 transition-transform drop-shadow" />
-          <span className="font-bold tracking-widest drop-shadow-md">Ta 的隐秘角落</span>
-          <div className="flex gap-4">
-            <BookOpen
-              className="cursor-pointer active:scale-90 transition-transform drop-shadow"
-              onClick={onArchive}
-            />
-            <Settings className="cursor-pointer active:scale-90 transition-transform drop-shadow" />
-          </div>
-        </div>
+      {/* 全屏氛围背景图 */}
+      <div className="absolute inset-0 z-0">
+        <img
+          src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=1200&auto=format&fit=crop"
+          className="w-full h-full object-cover"
+          referrerPolicy="no-referrer"
+        />
+        {/* 毛玻璃模糊层 */}
+        <div className="absolute inset-0 backdrop-blur-xl bg-white/40" />
+        {/* 柔光叠加 */}
+        <div className="absolute inset-0 bg-gradient-to-b from-rose-100/30 via-transparent to-pink-50/50" />
+      </div>
 
-        <div className="absolute bottom-8 left-0 w-full px-4 flex justify-between items-end z-30">
-          <div className="flex items-center gap-3">
-            <div className="w-16 h-16 rounded-full border-[3px] border-white shadow-xl overflow-hidden ring-4 ring-pink-200/50">
-              <img
-                src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=200&h=200&fit=crop"
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
-            </div>
-            <div className="drop-shadow-md">
-              <p className="text-sm font-bold text-white">{CHARACTER_NAME}</p>
-              <p className="text-pink-100/90 text-[11px] mt-0.5">相识 128 天</p>
-            </div>
+      {/* 顶部标题栏 */}
+      <div className="relative z-30 px-5 pt-14 pb-2 flex items-center justify-between">
+        <ChevronLeft size={22} className="text-slate-700 cursor-pointer active:scale-90 transition-transform" />
+        <BookOpen
+          size={20}
+          className="text-slate-700 cursor-pointer active:scale-90 transition-transform"
+          onClick={onArchive}
+        />
+      </div>
+
+      {/* 设计感标题区 */}
+      <div className="relative z-30 px-6 pt-2 pb-4">
+        <p className="text-[10px] text-rose-400/80 font-bold tracking-[0.3em] uppercase">Secret Corner</p>
+        <h1 className="text-2xl font-black text-slate-800 tracking-wide mt-0.5">Ta 的隐秘角落</h1>
+        {/* 作品绑定标识 */}
+        <div className="flex items-center gap-2 mt-2">
+          <div className="px-3 py-1 bg-white/60 backdrop-blur-md rounded-full border border-white/50 flex items-center gap-1.5">
+            <BookOpen size={11} className="text-rose-400" />
+            <span className="text-[10px] text-slate-600 font-medium">当前：校园暗恋</span>
           </div>
+          <button className="text-[10px] text-rose-400 font-bold active:opacity-60">切换 ▶</button>
         </div>
       </div>
 
-      {/* 内容区 */}
-      <div className="flex-1 overflow-y-auto no-scrollbar relative z-20 -mt-12">
-        <div className="rounded-t-3xl min-h-full bg-[#FFF9F9] px-4 pt-5 pb-40 shadow-lg space-y-5">
+      {/* 内容区（在毛玻璃背景上滚动） */}
+      <div className="flex-1 overflow-y-auto no-scrollbar relative z-20">
+        <div className="px-4 pt-2 pb-40 space-y-5">
           {/* Ta 的此刻 */}
           <AnimatePresence mode="wait">
             {taMomentState === 'unpaid' ? (
@@ -1132,7 +1131,7 @@ function HomeView({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 onClick={onPurchase}
-                className="bg-pink-100/70 backdrop-blur-xl border border-white/40 shadow-sm rounded-3xl p-6 relative overflow-hidden cursor-pointer active:scale-[0.98] transition-transform min-h-[160px] flex flex-col justify-center"
+                className="bg-pink-100/80 backdrop-blur-2xl border border-white/50 shadow-sm rounded-3xl p-6 relative overflow-hidden cursor-pointer active:scale-[0.98] transition-transform min-h-[160px] flex flex-col justify-center"
               >
                 <div className="flex justify-between items-start">
                   <div className="space-y-1">
@@ -1156,13 +1155,13 @@ function HomeView({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 onClick={onOpenMoment}
-                className="bg-pink-100/70 backdrop-blur-xl border border-white/40 shadow-sm rounded-3xl p-6 relative overflow-hidden cursor-pointer active:scale-[0.98] transition-transform min-h-[160px] flex flex-col justify-between"
+                className="bg-pink-100/80 backdrop-blur-2xl border border-white/50 shadow-sm rounded-3xl p-6 relative overflow-hidden cursor-pointer active:scale-[0.98] transition-transform min-h-[160px] flex flex-col justify-between"
               >
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-2">
                     <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
                     <span className="text-xs text-pink-950 font-bold tracking-wide">
-                      实时追踪中 · {CHARACTER_NAME}
+                      深度追踪中 · 同频连接
                     </span>
                   </div>
                   <Sparkles size={16} className="text-pink-400 animate-pulse" />
@@ -1201,7 +1200,7 @@ function HomeView({
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="bg-gray-100/70 backdrop-blur-xl border border-white/40 shadow-sm rounded-3xl p-6 min-h-[160px] flex flex-col justify-center"
+                className="bg-gray-100/80 backdrop-blur-2xl border border-white/50 shadow-sm rounded-3xl p-6 min-h-[160px] flex flex-col justify-center"
               >
                 <div className="space-y-1 mb-4">
                   <h3 className="text-lg font-bold text-gray-600">Ta 的此刻 · 已结束</h3>
@@ -1222,17 +1221,17 @@ function HomeView({
           <div className="flex gap-3">
             <div
               onClick={onDate}
-              className="flex-1 bg-orange-50/70 backdrop-blur-xl border border-white/40 shadow-sm rounded-2xl p-5 active:scale-95 transition-transform cursor-pointer"
+              className="flex-1 bg-orange-50/80 backdrop-blur-2xl border border-white/50 shadow-sm rounded-2xl p-5 active:scale-95 transition-transform cursor-pointer"
             >
               <div className="w-10 h-10 rounded-full bg-orange-100 flex items-center justify-center text-orange-500 mb-3">
                 <Camera size={20} />
               </div>
               <h4 className="text-sm font-bold text-pink-950">共度片刻</h4>
-              <p className="text-[10px] text-gray-500 mt-1">创造独家甜蜜回忆</p>
+              <p className="text-[10px] text-gray-500 mt-1">创造只属于你们的故事</p>
             </div>
             <div
               onClick={onGame}
-              className="flex-1 bg-purple-100/70 backdrop-blur-xl border border-white/40 shadow-sm rounded-2xl p-5 active:scale-95 transition-transform cursor-pointer"
+              className="flex-1 bg-purple-100/80 backdrop-blur-2xl border border-white/50 shadow-sm rounded-2xl p-5 active:scale-95 transition-transform cursor-pointer"
             >
               <div className="w-10 h-10 rounded-full bg-purple-200 flex items-center justify-center text-purple-500 mb-3">
                 <Gamepad2 size={20} />
@@ -1245,13 +1244,13 @@ function HomeView({
           {/* Ta 的世界 */}
           <div className="space-y-3">
             <div className="flex justify-between items-end px-1">
-              <h3 className="text-base font-bold text-pink-950">Ta 的世界</h3>
-              <span className="text-[10px] text-pink-900/50">探索 Ta 留下的隐秘痕迹</span>
+              <h3 className="text-base font-bold text-slate-800">Ta 的世界</h3>
+              <span className="text-[10px] text-slate-500">Ta 不想让你看到的</span>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div
                 onClick={onBrowser}
-                className="bg-gradient-to-br from-[#FFF9F5] to-white border border-orange-50/50 shadow-sm rounded-2xl p-4 relative overflow-hidden min-h-[130px] active:scale-95 transition-transform cursor-pointer"
+                className="bg-gradient-to-br from-[#FFF9F5]/90 to-white/80 backdrop-blur-2xl border border-white/50 shadow-sm rounded-2xl p-4 relative overflow-hidden min-h-[130px] active:scale-95 transition-transform cursor-pointer"
               >
                 {browserUpNew && (
                   <div className="absolute top-0 left-0 bg-gradient-to-r from-rose-500 to-pink-500 text-white text-[9px] px-2 py-0.5 rounded-br-lg font-bold tracking-wide shadow-sm">
@@ -1266,7 +1265,7 @@ function HomeView({
               </div>
               <div
                 onClick={onShopping}
-                className="bg-gradient-to-br from-[#FFF5F9] to-white border border-pink-50/50 shadow-sm rounded-2xl p-4 relative overflow-hidden min-h-[130px] active:scale-95 transition-transform cursor-pointer"
+                className="bg-gradient-to-br from-[#FFF5F9]/90 to-white/80 backdrop-blur-2xl border border-white/50 shadow-sm rounded-2xl p-4 relative overflow-hidden min-h-[130px] active:scale-95 transition-transform cursor-pointer"
               >
                 {shoppingUpNew && (
                   <div className="absolute top-0 left-0 bg-gradient-to-r from-rose-500 to-pink-500 text-white text-[9px] px-2 py-0.5 rounded-br-lg font-bold tracking-wide shadow-sm">
