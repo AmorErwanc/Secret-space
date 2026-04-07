@@ -1100,11 +1100,11 @@ function HomeView({
       {/* 全屏氛围背景图（可爱风格，无人像） */}
       <div className="absolute inset-0 z-0">
         <img
-          src="https://images.unsplash.com/photo-1490750967868-88aa4f44baee?q=80&w=1200&auto=format&fit=crop"
+          src="https://images.unsplash.com/photo-1487530811176-3780de880c2d?q=80&w=1200&auto=format&fit=crop"
           className="w-full h-full object-cover"
           referrerPolicy="no-referrer"
         />
-        <div className="absolute inset-0 backdrop-blur-xl bg-white/40" />
+        <div className="absolute inset-0 backdrop-blur-2xl bg-white/30" />
         <div className="absolute inset-0 bg-gradient-to-b from-rose-100/30 via-transparent to-pink-50/50" />
       </div>
 
@@ -1172,53 +1172,63 @@ function HomeView({
       {/* 新手引导遮罩 */}
       <AnimatePresence>
         {guideStep !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 z-[150] bg-black/60 flex flex-col items-center justify-end pb-20 px-6"
-            onClick={() => setGuideStep(guideStep < 4 ? guideStep + 1 : null)}
-          >
+          <>
+            {/* 暗色背景遮罩（z-150，在高亮元素下面） */}
             <motion.div
-              key={guideStep}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              className="bg-white/95 backdrop-blur-xl rounded-2xl p-5 w-full max-w-sm shadow-2xl"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-[150] bg-black/60 pointer-events-none"
+            />
+            {/* 说明卡片（z-170，在最上面，可点击） */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-[170] flex flex-col items-center justify-end pb-20 px-6 pointer-events-none"
             >
-              <p className="text-[10px] text-rose-400 font-bold mb-1">
-                {guideStep + 1} / 5
-              </p>
-              <p className="text-sm text-slate-800 font-bold mb-2">
-                {[
-                  'Ta 的此刻',
-                  '共度片刻 & 真心话大冒险',
-                  'Ta 的世界',
-                  '羁绊档案 & 切换作品',
-                  '新事件 & 待回聊线索',
-                ][guideStep]}
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {[
-                  '开启 12h 深度追踪，实时窥探 Ta 的状态、心情和内心独白',
-                  '和 Ta 创造只属于你们的约会或对局，每一次都是独一无二的',
-                  '偷看 Ta 不想让你知道的秘密——搜索记录、购物车里藏着什么',
-                  '羁绊档案保存了你和 Ta 在秘密空间中的所有回忆，切换作品可以查看不同故事的秘密空间中的回忆',
-                  '生成的内容会在这里通知你，没来得及带去聊天的线索也在这里等你',
-                ][guideStep]}
-              </p>
-              <div className="flex justify-end mt-3">
-                <button className="px-4 py-1.5 bg-gradient-to-r from-rose-400 to-pink-400 text-white text-[11px] font-bold rounded-full active:scale-95 transition-transform">
-                  {guideStep < 4 ? '下一步 →' : '开始探索 →'}
-                </button>
-              </div>
+              <motion.div
+                key={guideStep}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -20 }}
+                className="bg-white/95 backdrop-blur-xl rounded-2xl p-5 w-full max-w-sm shadow-2xl pointer-events-auto"
+                onClick={() => setGuideStep(guideStep < 4 ? guideStep + 1 : null)}
+              >
+                <p className="text-[10px] text-rose-400 font-bold mb-1">
+                  {guideStep + 1} / 5
+                </p>
+                <p className="text-sm text-slate-800 font-bold mb-2">
+                  {[
+                    'Ta 的此刻',
+                    '共度片刻 & 真心话大冒险',
+                    'Ta 的世界',
+                    '羁绊档案 & 切换作品',
+                    '新事件 & 待回聊线索',
+                  ][guideStep]}
+                </p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {[
+                    '开启 12h 深度追踪，实时窥探 Ta 的状态、心情和内心独白',
+                    '和 Ta 创造只属于你们的约会或对局，每一次都是独一无二的',
+                    '偷看 Ta 不想让你知道的秘密——搜索记录、购物车里藏着什么',
+                    '羁绊档案保存了你和 Ta 在秘密空间中的所有回忆，切换作品可以查看不同故事的秘密空间中的回忆',
+                    '生成的内容会在这里通知你，没来得及带去聊天的线索也在这里等你',
+                  ][guideStep]}
+                </p>
+                <div className="flex justify-end mt-3">
+                  <button className="px-4 py-1.5 bg-gradient-to-r from-rose-400 to-pink-400 text-white text-[11px] font-bold rounded-full active:scale-95 transition-transform">
+                    {guideStep < 4 ? '下一步 →' : '开始探索 →'}
+                  </button>
+                </div>
+              </motion.div>
             </motion.div>
-          </motion.div>
+          </>
         )}
       </AnimatePresence>
 
       {/* 顶部标题栏 */}
-      <div className="relative z-30 px-5 pt-14 pb-2 flex items-center justify-between">
+      <div className={`relative px-5 pt-14 pb-2 flex items-center justify-between ${guideStep === 3 ? 'z-[160]' : 'z-30'}`}>
         <ChevronLeft size={22} className="text-slate-700 cursor-pointer active:scale-90 transition-transform" />
         <div
           onClick={onArchive}
@@ -1230,7 +1240,7 @@ function HomeView({
       </div>
 
       {/* 设计感标题区 */}
-      <div className="relative z-30 px-6 pt-2 pb-4">
+      <div className={`relative px-6 pt-2 pb-4 ${guideStep === 3 ? 'z-[160]' : 'z-30'}`}>
         <p className="text-[10px] text-rose-400/80 font-bold tracking-[0.3em] uppercase">Secret Corner</p>
         <h1 className="text-2xl font-black text-slate-800 tracking-wide mt-0.5">Ta 的隐秘角落</h1>
         {/* 作品绑定标识 */}
@@ -1250,6 +1260,7 @@ function HomeView({
       <div className="flex-1 overflow-y-auto no-scrollbar relative z-20">
         <div className="px-4 pt-2 pb-40 space-y-5">
           {/* Ta 的此刻 */}
+          <div className={guideStep === 0 ? 'relative z-[160]' : ''}>
           <AnimatePresence mode="wait">
             {taMomentState === 'unpaid' ? (
               <motion.div
@@ -1343,8 +1354,10 @@ function HomeView({
               </motion.div>
             )}
           </AnimatePresence>
+          </div>
 
           {/* 共度片刻 + 小游戏 */}
+          <div className={guideStep === 1 ? 'relative z-[160]' : ''}>
           <div className="flex gap-3">
             <div
               onClick={onDate}
@@ -1367,8 +1380,10 @@ function HomeView({
               <p className="text-[10px] text-gray-500 mt-1">骰子决定谁先说真话</p>
             </div>
           </div>
+          </div>
 
           {/* Ta 的世界 */}
+          <div className={guideStep === 2 ? 'relative z-[160]' : ''}>
           <div className="space-y-3">
             <div className="flex justify-between items-end px-1">
               <h3 className="text-base font-bold text-slate-800">Ta 的世界</h3>
@@ -1406,6 +1421,7 @@ function HomeView({
                 </p>
               </div>
             </div>
+          </div>
           </div>
         </div>
       </div>
