@@ -201,8 +201,8 @@ export default function App() {
   const [taDice, setTaDice] = useState(6);
   const [myDice, setMyDice] = useState(2);
   const [currentQuestion, setCurrentQuestion] = useState('你最近一次哭是因为什么？');
-  const [activeSpeaker, setActiveSpeaker] = useState<'ta' | 'me' | null>('ta');
-  const [currentDialogue, setCurrentDialogue] = useState('既然我赢了，那就选真心话吧。');
+  const [activeSpeaker, setActiveSpeaker] = useState<'ta' | 'me' | null>(null);
+  const [currentDialogue, setCurrentDialogue] = useState('');
   const [cardPosition, setCardPosition] = useState<'center' | 'top' | 'bottom'>('center');
   const [userAnswer, setUserAnswer] = useState('');
   const [isDiceSpinning, setIsDiceSpinning] = useState(false);
@@ -844,6 +844,9 @@ export default function App() {
                 setGameSessionActive(true);
                 setGameRound(1);
                 setGameState('rolling');
+                setActiveSpeaker(null);
+                setCurrentDialogue('');
+                setGameWinner(null);
                 startJob('game_scene');
               }}
               onClose={() => setShowGameSheet(false)}
