@@ -86,6 +86,17 @@ export default function App() {
 
   const [taMomentState, setTaMomentState] = useState<'unpaid' | 'active' | 'ended'>('unpaid');
 
+  // 新手引导步骤（提升到 App 层以控制 NewDropBar z-index）
+  const [homeGuideStep, setHomeGuideStep] = useState<number | null>(() => {
+    if (typeof window !== 'undefined' && localStorage.getItem('secret_space_guide_done')) return null;
+    return 0;
+  });
+  useEffect(() => {
+    if (homeGuideStep === null && typeof window !== 'undefined') {
+      localStorage.setItem('secret_space_guide_done', '1');
+    }
+  }, [homeGuideStep]);
+
   // 异步作业池 / 事件池 / 线索 / 羁绊档案
   const [jobs, setJobs] = useState<Job[]>([]);
   const [drops, setDrops] = useState<Drop[]>([]);
@@ -520,6 +531,8 @@ export default function App() {
               key="home"
               taMomentState={taMomentState}
               latestMomentSummary={currentStatus ? { mood: currentStatus.mood, location: currentStatus.location, activity: currentStatus.activity } : { mood: '安静', location: '私人画室', activity: '正在构思新的作品' }}
+              guideStep={homeGuideStep}
+              setGuideStep={setHomeGuideStep}
               onArchive={() => setCurrentView('archive')}
               onOpenMoment={() => setCurrentView('moment')}
               onPurchase={() => setShowPurchaseSheet(true)}
@@ -935,6 +948,7 @@ export default function App() {
             clueCount={clues.length}
             onExpand={() => setShowDropsPanel(true)}
             onOpenClues={() => setShowCluesDrawer(true)}
+            zOverride={homeGuideStep !== null && homeGuideStep !== 4 ? 'z-[10]' : homeGuideStep === 4 ? 'z-[160]' : undefined}
           />
         )}
 
@@ -1046,6 +1060,8 @@ function OpeningView({ onDone }: { onDone: () => void }) {
 interface HomeViewProps {
   taMomentState: 'unpaid' | 'active' | 'ended';
   latestMomentSummary: { mood: string; location: string; activity: string };
+  guideStep: number | null;
+  setGuideStep: (step: number | null) => void;
   onArchive: () => void;
   onOpenMoment: () => void;
   onPurchase: () => void;
@@ -1066,6 +1082,8 @@ function getUpNewBadge(themeId: string): string | null {
 function HomeView({
   taMomentState,
   latestMomentSummary,
+  guideStep,
+  setGuideStep,
   onArchive,
   onOpenMoment,
   onPurchase,
@@ -1078,17 +1096,6 @@ function HomeView({
   const browserUpNew = getUpNewBadge('ta_world_browser');
   const shoppingUpNew = getUpNewBadge('ta_world_shopping');
   const [showWorkSwitcher, setShowWorkSwitcher] = useState(false);
-  // 新手引导：null = 不显示，0-4 = 当前步骤
-  const [guideStep, setGuideStep] = useState<number | null>(() => {
-    if (typeof window !== 'undefined' && localStorage.getItem('secret_space_guide_done')) return null;
-    return 0;
-  });
-  // 引导完成后标记
-  useEffect(() => {
-    if (guideStep === null && typeof window !== 'undefined') {
-      localStorage.setItem('secret_space_guide_done', '1');
-    }
-  }, [guideStep]);
 
   return (
     <motion.div
@@ -1185,7 +1192,12 @@ function HomeView({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 z-[170] flex flex-col items-center justify-end pb-20 px-6 pointer-events-none"
+              className={`absolute inset-0 z-[170] flex flex-col items-center px-6 pointer-events-none ${
+                guideStep !== null && guideStep <= 1 ? 'justify-end pb-16' :
+                guideStep === 2 ? 'justify-start pt-40' :
+                guideStep === 3 ? 'justify-center' :
+                'justify-start pt-40'
+              }`}
             >
               <motion.div
                 key={guideStep}
@@ -4254,16 +4266,17 @@ interface NewDropBarProps {
   clueCount: number;
   onExpand: () => void;
   onOpenClues: () => void;
+  zOverride?: string;
 }
 
-function NewDropBar({ latestReady, readyCount, clueCount, onExpand, onOpenClues }: NewDropBarProps) {
+function NewDropBar({ latestReady, readyCount, clueCount, onExpand, onOpenClues, zOverride }: NewDropBarProps) {
   const empty = readyCount === 0 && clueCount === 0;
 
   return (
     <motion.div
       initial={{ y: 80, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      className="absolute bottom-5 left-4 right-4 z-[180] flex gap-2"
+      className={`absolute bottom-5 left-4 right-4 ${zOverride || 'z-[180]'} flex gap-2`}
     >
       <button
         onClick={onExpand}
