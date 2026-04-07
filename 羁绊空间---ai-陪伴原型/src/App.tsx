@@ -541,6 +541,7 @@ export default function App() {
               }}
               onBrowser={() => setShowTaWorldSheet('browser')}
               onShopping={() => setShowTaWorldSheet('shopping')}
+              showToast={showToast}
             />
           )}
 
@@ -1052,6 +1053,7 @@ interface HomeViewProps {
   onGame: () => void;
   onBrowser: () => void;
   onShopping: () => void;
+  showToast: (msg: string) => void;
 }
 
 // 「上新」运营配置命中判断（本期硬编码 UP_NEW_BADGES，生产走后台配置）
@@ -1071,9 +1073,22 @@ function HomeView({
   onGame,
   onBrowser,
   onShopping,
+  showToast,
 }: HomeViewProps) {
   const browserUpNew = getUpNewBadge('ta_world_browser');
   const shoppingUpNew = getUpNewBadge('ta_world_shopping');
+  const [showWorkSwitcher, setShowWorkSwitcher] = useState(false);
+  // 新手引导：null = 不显示，0-4 = 当前步骤
+  const [guideStep, setGuideStep] = useState<number | null>(() => {
+    if (typeof window !== 'undefined' && localStorage.getItem('secret_space_guide_done')) return null;
+    return 0;
+  });
+  // 引导完成后标记
+  useEffect(() => {
+    if (guideStep === null && typeof window !== 'undefined') {
+      localStorage.setItem('secret_space_guide_done', '1');
+    }
+  }, [guideStep]);
 
   return (
     <motion.div
@@ -1082,27 +1097,136 @@ function HomeView({
       exit={{ opacity: 0 }}
       className="flex-1 flex flex-col overflow-hidden relative"
     >
-      {/* 全屏氛围背景图 */}
+      {/* 全屏氛围背景图（可爱风格，无人像） */}
       <div className="absolute inset-0 z-0">
         <img
-          src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=1200&auto=format&fit=crop"
+          src="https://images.unsplash.com/photo-1490750967868-88aa4f44baee?q=80&w=1200&auto=format&fit=crop"
           className="w-full h-full object-cover"
           referrerPolicy="no-referrer"
         />
-        {/* 毛玻璃模糊层 */}
         <div className="absolute inset-0 backdrop-blur-xl bg-white/40" />
-        {/* 柔光叠加 */}
         <div className="absolute inset-0 bg-gradient-to-b from-rose-100/30 via-transparent to-pink-50/50" />
       </div>
+
+      {/* 作品切换面板 */}
+      <AnimatePresence>
+        {showWorkSwitcher && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-[200] bg-black/40 flex items-end"
+            onClick={() => setShowWorkSwitcher(false)}
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full bg-white/95 backdrop-blur-2xl rounded-t-3xl p-6 pb-8 max-h-[60%] overflow-y-auto no-scrollbar"
+            >
+              <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4" />
+              <h3 className="text-sm font-bold text-slate-800 mb-4">切换作品</h3>
+              <div className="space-y-2.5">
+                {[
+                  { id: 'work_1', name: '他用谎言爱了我三年', character: CHARACTER_NAME, active: true, lastAccess: '刚刚' },
+                  { id: 'work_2', name: '深海水族馆的秘密', character: '季寒洲', active: false, lastAccess: '3 天前' },
+                  { id: 'work_3', name: '隔壁班的转校生', character: '林也', active: false, lastAccess: '1 周前' },
+                ].map((work) => (
+                  <div
+                    key={work.id}
+                    onClick={() => {
+                      setShowWorkSwitcher(false);
+                      if (!work.active) showToast(`已切换到「${work.name}」`);
+                    }}
+                    className={`flex items-center gap-3 p-3 rounded-2xl border transition-all cursor-pointer active:scale-[0.98] ${
+                      work.active
+                        ? 'bg-rose-50 border-rose-200 shadow-sm'
+                        : 'bg-white border-slate-100 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center text-lg ${
+                      work.active ? 'bg-rose-100' : 'bg-slate-100'
+                    }`}>
+                      📖
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-bold text-slate-800 truncate">{work.character} · {work.name}</p>
+                        {work.active && (
+                          <span className="text-[8px] bg-rose-400 text-white px-1.5 py-0.5 rounded-full shrink-0">当前</span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-0.5">上次访问：{work.lastAccess}</p>
+                    </div>
+                    <ChevronLeft size={14} className="text-slate-300 rotate-180 shrink-0" />
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 新手引导遮罩 */}
+      <AnimatePresence>
+        {guideStep !== null && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-[150] bg-black/60 flex flex-col items-center justify-end pb-20 px-6"
+            onClick={() => setGuideStep(guideStep < 4 ? guideStep + 1 : null)}
+          >
+            <motion.div
+              key={guideStep}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="bg-white/95 backdrop-blur-xl rounded-2xl p-5 w-full max-w-sm shadow-2xl"
+            >
+              <p className="text-[10px] text-rose-400 font-bold mb-1">
+                {guideStep + 1} / 5
+              </p>
+              <p className="text-sm text-slate-800 font-bold mb-2">
+                {[
+                  'Ta 的此刻',
+                  '共度片刻 & 真心话大冒险',
+                  'Ta 的世界',
+                  '羁绊档案 & 切换作品',
+                  '新事件 & 待回聊线索',
+                ][guideStep]}
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {[
+                  '开启 12h 深度追踪，实时窥探 Ta 的状态、心情和内心独白',
+                  '和 Ta 创造只属于你们的约会或对局，每一次都是独一无二的',
+                  '偷看 Ta 不想让你知道的秘密——搜索记录、购物车里藏着什么',
+                  '羁绊档案保存了你和 Ta 在秘密空间中的所有回忆，切换作品可以查看不同故事的秘密空间中的回忆',
+                  '生成的内容会在这里通知你，没来得及带去聊天的线索也在这里等你',
+                ][guideStep]}
+              </p>
+              <div className="flex justify-end mt-3">
+                <button className="px-4 py-1.5 bg-gradient-to-r from-rose-400 to-pink-400 text-white text-[11px] font-bold rounded-full active:scale-95 transition-transform">
+                  {guideStep < 4 ? '下一步 →' : '开始探索 →'}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* 顶部标题栏 */}
       <div className="relative z-30 px-5 pt-14 pb-2 flex items-center justify-between">
         <ChevronLeft size={22} className="text-slate-700 cursor-pointer active:scale-90 transition-transform" />
-        <BookOpen
-          size={20}
-          className="text-slate-700 cursor-pointer active:scale-90 transition-transform"
+        <div
           onClick={onArchive}
-        />
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-white/50 backdrop-blur-md rounded-full border border-white/40 cursor-pointer active:scale-95 transition-transform"
+        >
+          <BookOpen size={13} className="text-slate-600" />
+          <span className="text-[10px] text-slate-600 font-bold">羁绊档案</span>
+        </div>
       </div>
 
       {/* 设计感标题区 */}
@@ -1111,11 +1235,14 @@ function HomeView({
         <h1 className="text-2xl font-black text-slate-800 tracking-wide mt-0.5">Ta 的隐秘角落</h1>
         {/* 作品绑定标识 */}
         <div className="flex items-center gap-2 mt-2">
-          <div className="px-3 py-1 bg-white/60 backdrop-blur-md rounded-full border border-white/50 flex items-center gap-1.5">
-            <BookOpen size={11} className="text-rose-400" />
-            <span className="text-[10px] text-slate-600 font-medium">当前：校园暗恋</span>
-          </div>
-          <button className="text-[10px] text-rose-400 font-bold active:opacity-60">切换 ▶</button>
+          <button
+            onClick={() => setShowWorkSwitcher(true)}
+            className="px-3 py-1 bg-white/60 backdrop-blur-md rounded-full border border-white/50 flex items-center gap-1.5 active:scale-95 transition-transform"
+          >
+            <Sparkles size={11} className="text-rose-400" />
+            <span className="text-[10px] text-slate-600 font-medium">{CHARACTER_NAME} · 他用谎言爱了我三年</span>
+            <ChevronLeft size={10} className="text-slate-400 rotate-180" />
+          </button>
         </div>
       </div>
 
