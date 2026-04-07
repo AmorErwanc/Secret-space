@@ -285,7 +285,7 @@ NewDropBar 冒出 teaser + 红点徽章
 | 地点+活动 | MapPin 图标 + 大字地点 + 副标活动描述 |
 | 心情+心率双卡 | 心情：emoji + 文字；心率：心脏图标**实时跳动**（速率 = 60000/BPM ms），数字每 1.5s ±5 波动 |
 | 内心独白 | `💭 此刻内心` + 斜体紫字 |
-| **状态刷新区**（新增） | `📡 状态刷新：{n}/5` + 刷新按钮 / 冷却中 / 次数用完 |
+| **状态刷新区**（新增） | `📡 状态刷新：{n}/5` + 冷却倒计时标签（`冷却中 4:32`，玫红色）+ 刷新按钮 |
 | 追踪进度 | `追踪定格：{n}/3` + 「定时掉落」标签 + 模拟按钮 |
 | 时间线 | 每个追踪定格节点可点击 → 跳到结果页 |
 
@@ -294,7 +294,7 @@ NewDropBar 冒出 teaser + 红点徽章
 |---|---|
 | 有余次 + 冷却结束 | 渐变按钮「🔄 刷新 Ta 的当前状态」 |
 | 刷新中 | loading 旋转 + 「正在连接 Ta 的状态…」 |
-| 冷却中（5 分钟内） | 灰色按钮「冷却中」 |
+| 冷却中（5 分钟内） | 灰色按钮「冷却中 · 4:32 后可刷新」（实时倒计时，每秒更新） |
 | 次数用完 | 灰色文字「状态刷新次数已用完」 |
 
 **~~状态流式切换~~**（v1.3 删除）：不再预生成多个 StatusNode 自动流转。改为单个 `currentStatus: StatusNode | null`，每次用户刷新时替换。
@@ -919,16 +919,27 @@ LLM 调用：转写为生图提示词（加入角色外貌关键词 + 画风约�
 | 图片 | picsum 占位 | LLM 生图（Step 2a）|
 | 数据持久化 | 内存 state（刷新丢失） | 后端 DB |
 
-### 7.5 数据结构汇总
+### 7.5 数据结构汇总（v1.3 修订）
 
 ```ts
 // types.ts 中已定义
 interface StatusNode { time, location, activity, mood, mood_emoji, heart_rate, inner_thought }
 interface TrackingSnapshot { inner_voice, activity_detail, environment, belongings, hidden_detail, heart_rate, image_desc? }
 interface MomentCallResponse { status_nodes: StatusNode[], snapshot: TrackingSnapshot, summary_for_next: string }
+// MomentCallResponse.status_nodes 在 v1.3 中仅用于 mock 池批量存储；
+// 实际运行时状态刷新每次只返回 1 个 StatusNode，深度追踪返回 1 个 TrackingSnapshot。
 ```
 
-Mock 数据池：`MOCK_MOMENT_RESPONSES`（6 套，覆盖画室/超市/客厅/早晨/午间/深夜场景）
+**App 层 state（v1.3）**：
+```ts
+currentStatus: StatusNode | null           // 当前 Hero 卡显示的状态（每次刷新替换）
+statusRefreshCount: number                 // 已用刷新次数（上限 5，购买后首次免费不计入）
+lastRefreshTime: number                    // 上次刷新时间戳（冷却 5 分钟）
+isRefreshing: boolean                      // 刷新 loading 状态
+// 已删除：statusNodes[] / currentNodeIndex（v1.2 的自动流转逻辑）
+```
+
+Mock 数据池：`MOCK_MOMENT_RESPONSES`（6 套，覆盖画室/超市/客厅/早晨/午间/深夜场景），刷新时从所有套的 `status_nodes` 中随机取 1 个。
 
 ### 7a 共度片刻 · 技术实现方案
 
