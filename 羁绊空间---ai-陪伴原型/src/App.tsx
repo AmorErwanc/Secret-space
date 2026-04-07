@@ -1234,8 +1234,8 @@ function HomeView({
               <div className="w-10 h-10 rounded-full bg-purple-200 flex items-center justify-center text-purple-500 mb-3">
                 <Gamepad2 size={20} />
               </div>
-              <h4 className="text-sm font-bold text-pink-950">小游戏</h4>
-              <p className="text-[10px] text-gray-500 mt-1">轻松互动，升温感情</p>
+              <h4 className="text-sm font-bold text-pink-950">真心话大冒险</h4>
+              <p className="text-[10px] text-gray-500 mt-1">骰子决定谁先说真话</p>
             </div>
           </div>
 
@@ -2750,14 +2750,20 @@ function GameView({
               </motion.div>
             )}
 
-            {/* Ta 骰子 */}
-            <motion.div
-              animate={isDiceSpinning ? { rotate: [0, 360] } : { rotate: 0 }}
-              transition={isDiceSpinning ? { duration: 0.4, repeat: Infinity, ease: 'linear' } : { duration: 0.3 }}
-              className="absolute -bottom-2 -right-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl"
-            >
-              {isDiceSpinning ? '🎲' : ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][taDice] || '⚅'}
-            </motion.div>
+            {/* Ta 骰子：投掷中显示旋转🎲，投掷完成显示定格点数，其它时候不渲染 */}
+            <AnimatePresence>
+              {(isDiceSpinning || gameWinner !== null) && (
+                <motion.div
+                  initial={{ scale: 0, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1, rotate: isDiceSpinning ? [0, 360] : 0 }}
+                  exit={{ scale: 0, opacity: 0 }}
+                  transition={isDiceSpinning ? { rotate: { duration: 0.4, repeat: Infinity, ease: 'linear' }, scale: { duration: 0.2 } } : { duration: 0.3 }}
+                  className="absolute -bottom-2 -right-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl"
+                >
+                  {isDiceSpinning ? '🎲' : ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][taDice] || '⚅'}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Ta 气泡（分段展现） */}
@@ -2877,13 +2883,20 @@ function GameView({
                 </div>
               )}
             </AnimatePresence>
-            <motion.div
-              animate={isDiceSpinning ? { rotate: [0, -360] } : { rotate: 0 }}
-              transition={isDiceSpinning ? { duration: 0.4, repeat: Infinity, ease: 'linear' } : { duration: 0.3 }}
-              className="absolute -top-2 -left-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl"
-            >
-              {isDiceSpinning ? '🎲' : ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][myDice] || '⚁'}
-            </motion.div>
+            {/* 用户骰子：同上逻辑 */}
+            <AnimatePresence>
+              {(isDiceSpinning || gameWinner !== null) && (
+                <motion.div
+                  initial={{ scale: 0, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1, rotate: isDiceSpinning ? [0, -360] : 0 }}
+                  exit={{ scale: 0, opacity: 0 }}
+                  transition={isDiceSpinning ? { rotate: { duration: 0.4, repeat: Infinity, ease: 'linear' }, scale: { duration: 0.2 } } : { duration: 0.3 }}
+                  className="absolute -top-2 -left-2 w-10 h-10 bg-white/80 backdrop-blur-xl rounded-xl shadow-lg border border-white/60 flex items-center justify-center text-2xl"
+                >
+                  {isDiceSpinning ? '🎲' : ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][myDice] || '⚁'}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 
@@ -3711,29 +3724,13 @@ function GameSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose: () 
         className="w-full bg-gradient-to-b from-purple-50 to-indigo-50 rounded-t-3xl p-6 pb-8"
       >
         <div className="w-10 h-1 bg-purple-200 rounded-full mx-auto mb-4" />
-        <h3 className="text-base font-bold text-purple-950 mb-1">挑一个和 Ta 的小游戏</h3>
-        <p className="text-[11px] text-purple-700/60 mb-5">今天想怎么和他一起杀时间？</p>
 
-        <div className="space-y-3 mb-5">
-          <div className="bg-white rounded-2xl p-4 border-2 border-purple-300 shadow-sm flex items-center gap-3">
-            <div className="w-12 h-12 rounded-full bg-purple-100 flex items-center justify-center">
-              <Gamepad2 size={20} className="text-purple-500" />
-            </div>
-            <div className="flex-1">
-              <p className="text-sm font-bold text-purple-950">真心话大冒险</p>
-              <p className="text-[10px] text-purple-700/60">骰子决定谁先说真话</p>
-            </div>
-            <span className="text-[10px] text-purple-500 font-bold">推荐</span>
+        <div className="flex flex-col items-center text-center mb-5">
+          <div className="w-16 h-16 rounded-full bg-purple-100 flex items-center justify-center mb-4 shadow-sm">
+            <Gamepad2 size={28} className="text-purple-500" />
           </div>
-          <div className="bg-white/50 rounded-2xl p-4 border border-purple-100 flex items-center gap-3 opacity-60">
-            <div className="w-12 h-12 rounded-full bg-indigo-100 flex items-center justify-center">
-              <Cat size={20} className="text-indigo-400" />
-            </div>
-            <div className="flex-1">
-              <p className="text-sm font-bold text-indigo-950">默契猜心</p>
-              <p className="text-[10px] text-indigo-700/60">敬请期待</p>
-            </div>
-          </div>
+          <h3 className="text-base font-bold text-purple-950 mb-1">真心话大冒险</h3>
+          <p className="text-[12px] text-purple-700/60">骰子决定谁先说真话，5 轮定胜负</p>
         </div>
 
         <button
@@ -3745,6 +3742,9 @@ function GameSheet({ onConfirm, onClose }: { onConfirm: () => void; onClose: () 
             开始一局
           </span>
           <span className="text-[10px] text-white/80 font-normal mt-0.5">15 造梦豆</span>
+        </button>
+        <button onClick={onClose} className="w-full py-3 text-xs text-slate-400 mt-1">
+          再想想
         </button>
       </motion.div>
     </motion.div>
