@@ -1888,6 +1888,84 @@ function ArchiveView({ entries, onBack, onFavorite, onTakeToChat, onViewDetail, 
 // ============================================================
 // MomentView
 // ============================================================
+// 状态刷新区（含冷却倒计时）
+function RefreshSection({
+  statusRefreshCount,
+  lastRefreshTime,
+  isRefreshing,
+  onRefreshStatus,
+}: {
+  statusRefreshCount: number;
+  lastRefreshTime: number;
+  isRefreshing: boolean;
+  onRefreshStatus: () => void;
+}) {
+  const COOLDOWN_MS = 5 * 60 * 1000;
+  const [cooldownRemaining, setCooldownRemaining] = useState(0);
+
+  useEffect(() => {
+    if (lastRefreshTime <= 0) return;
+    const update = () => {
+      const remaining = Math.max(0, COOLDOWN_MS - (Date.now() - lastRefreshTime));
+      setCooldownRemaining(remaining);
+    };
+    update();
+    const t = setInterval(update, 1000);
+    return () => clearInterval(t);
+  }, [lastRefreshTime]);
+
+  const isCooling = cooldownRemaining > 0;
+  const mins = Math.floor(cooldownRemaining / 60000);
+  const secs = Math.floor((cooldownRemaining % 60000) / 1000);
+  const cooldownText = `${mins}:${secs.toString().padStart(2, '0')}`;
+
+  return (
+    <div className="px-6 py-3 space-y-2">
+      <div className="flex items-center justify-between px-1">
+        <span className="text-[10px] text-slate-500 font-medium">
+          📡 状态刷新：<span className="text-pink-500 font-bold">{statusRefreshCount} / 5</span>
+        </span>
+        {isCooling && !isRefreshing && statusRefreshCount < 5 && (
+          <span className="text-[9px] text-rose-400 font-bold tabular-nums">
+            冷却中 {cooldownText}
+          </span>
+        )}
+      </div>
+      {statusRefreshCount < 5 ? (
+        <button
+          onClick={onRefreshStatus}
+          disabled={isRefreshing || isCooling}
+          className={`w-full py-2.5 text-xs font-bold rounded-full flex items-center justify-center gap-2 transition-all ${
+            isRefreshing || isCooling
+              ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+              : 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-md shadow-pink-200/60 active:scale-95'
+          }`}
+        >
+          {isRefreshing ? (
+            <>
+              <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
+                <Sparkles size={14} />
+              </motion.div>
+              正在连接 Ta 的状态…
+            </>
+          ) : isCooling ? (
+            <>冷却中 · {cooldownText} 后可刷新</>
+          ) : (
+            <>
+              <Sparkles size={14} />
+              刷新 Ta 的当前状态
+            </>
+          )}
+        </button>
+      ) : (
+        <div className="text-center text-[10px] text-slate-400 py-1">
+          状态刷新次数已用完
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MomentView({
   snapshotCount,
   currentStatus,
@@ -2043,46 +2121,13 @@ function MomentView({
           </div>
         </div>
 
-        {/* 2. 状态卡刷新 */}
-        <div className="px-6 py-3 space-y-2">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[10px] text-slate-500 font-medium">
-              📡 状态刷新：<span className="text-pink-500 font-bold">{statusRefreshCount} / 5</span>
-            </span>
-            {lastRefreshTime > 0 && Date.now() - lastRefreshTime < 5 * 60 * 1000 && (
-              <span className="text-[9px] text-slate-400">冷却中</span>
-            )}
-          </div>
-          {statusRefreshCount < 5 ? (
-            <button
-              onClick={onRefreshStatus}
-              disabled={isRefreshing || (lastRefreshTime > 0 && Date.now() - lastRefreshTime < 5 * 60 * 1000)}
-              className={`w-full py-2.5 text-xs font-bold rounded-full flex items-center justify-center gap-2 transition-all ${
-                isRefreshing || (lastRefreshTime > 0 && Date.now() - lastRefreshTime < 5 * 60 * 1000)
-                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                  : 'bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-md shadow-pink-200/60 active:scale-95'
-              }`}
-            >
-              {isRefreshing ? (
-                <>
-                  <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
-                    <Sparkles size={14} />
-                  </motion.div>
-                  正在连接 Ta 的状态…
-                </>
-              ) : (
-                <>
-                  <Sparkles size={14} />
-                  刷新 Ta 的当前状态
-                </>
-              )}
-            </button>
-          ) : (
-            <div className="text-center text-[10px] text-slate-400 py-1">
-              状态刷新次数已用完
-            </div>
-          )}
-        </div>
+        {/* 2. 状态卡刷新（含冷却倒计时） */}
+        <RefreshSection
+          statusRefreshCount={statusRefreshCount}
+          lastRefreshTime={lastRefreshTime}
+          isRefreshing={isRefreshing}
+          onRefreshStatus={onRefreshStatus}
+        />
 
         {/* 3. 追踪进度 + 手动刷新 */}
         <div className="px-6 py-4 space-y-3">
